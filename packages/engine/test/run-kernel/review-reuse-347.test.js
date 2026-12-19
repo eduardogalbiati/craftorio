@@ -67,9 +67,11 @@ test('#347 the severity table no longer keeps every duplication minor: a diverge
   assert.match(majorRow, /rule|mapping/i, 'the major row names a duplicated rule or mapping');
 });
 
-test('review distinguishes equivalent labels from a divergent base and preserves mandatory checks on follow-up', () => {
+test('review distinguishes duplicate policies from trivial helpers and preserves mandatory checks on follow-up', () => {
   const text = reviewerText();
-  assert.match(text, /Equivalent duplication alone is `minor`/);
+  assert.match(text, /second source of truth.*?is `major` even when both copies agree today/);
+  assert.match(text, /trivial helpers or formatting is `minor`/);
+  assert.match(text, /Order findings by impact, highest first/);
   assert.match(text, /reachable input produces a material divergence/);
   assert.match(text, /stale remote base/);
   assert.match(text, /trigger, expected and observed behaviour, impact and evidence/);
@@ -85,13 +87,13 @@ test('#347 the reuse pass runs unattended: it records an assumption, never asks'
   assert.match(fs.readFileSync(path.join(ROOT, 'skills', 'code-review', 'rules', 'smells.md'), 'utf8'), /already exists elsewhere/i, 'smells.md keeps its duplicated-code row');
 });
 
-test('#347 the review fixture of a second provider mapping table expects a minor finding naming both paths', () => {
+test('#347 the review fixture of a second provider mapping table expects a major finding naming both paths', () => {
   const all = fixtures();
   const fx = all.find(({ b }) => /provider/i.test(b.title));
   assert.ok(fx, `a provider-table fixture in test/fixtures/review-reuse (found: ${all.map((x) => x.f).join(', ')})`);
   const { b } = fx;
   assert.match(b.diff, /^\+const \w+ = \{ 'claude-code': 'claude'/m, 'the diff adds a second provider mapping table');
-  assert.equal(b.expectedFinding.severity, 'minor');
+  assert.equal(b.expectedFinding.severity, 'major');
   assert.deepEqual([...b.expectedFinding.paths].sort(), [b.existing.file, b.expectedFinding.file].sort());
   for (const p of b.expectedFinding.paths) assert.ok(b.expectedFinding.description.includes(p), `the finding names ${p}`);
   const existing = fs.readFileSync(path.join(ROOT, ...b.existing.file.split('/')), 'utf8');

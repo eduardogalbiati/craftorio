@@ -8,7 +8,7 @@
   },
   "expectedFinding": {
     "axis": "standards",
-    "severity": "minor",
+    "severity": "major",
     "file": "src/cost-labels.js",
     "paths": ["src/cost-labels.js", "packages/shared/providers/index.js"],
     "description": "CLI_FOR_PROVIDER in src/cost-labels.js maps provider types to CLI names, the mapping the provider registry packages/shared/providers/index.js already holds (byType(type).cli): call the registry instead of adding a second table."
@@ -19,7 +19,7 @@
     "search the repository",
     "mapping table",
     "literal values",
-    "Equivalent duplication alone",
+    "second source of truth",
     "both places",
     "which helper to call|where to move"
   ]

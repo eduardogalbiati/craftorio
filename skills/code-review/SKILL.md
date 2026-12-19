@@ -135,8 +135,8 @@ also run by the developer's self-review, #756) on every new function, constant a
 | Severity | When | Examples |
 |---|---|---|
 | `blocker` | must not reach production at all | data loss/corruption, crash on the main path, broken build, a malicious dependency (`MAL-`, failed signature) |
-| `major` | demonstrated defect or unmet mandatory contract | reachable race with a failing interleaving, incompatible mapping rule, required acceptance criterion missing or wrong |
-| `minor` | worth fixing, does not block | missing test for a secondary case, confusing name, equivalent duplication without demonstrated impact, judgement-call smell, scope creep |
+| `major` | demonstrated defect, duplicate source of truth or unmet mandatory contract | reachable race with a failing interleaving, incompatible mapping rule, required acceptance criterion missing or wrong |
+| `minor` | worth fixing, does not block | missing test for a secondary case, confusing name, repeated trivial formatting, judgement-call smell, scope creep |
 | `nit` | preference/aesthetics | formatting the linter does not cover, import order, comment wording |
 
 - `changes_requested` **only** if there is at least one `blocker` or `major`; otherwise
@@ -148,6 +148,8 @@ also run by the developer's self-review, #756) on every new function, constant a
   A failing test, a concrete code path or a cited mandatory requirement with the exact gap
   suffices. A live reproduction is optional. A hypothetical future risk alone is at most
   `minor`. A documented convention alone does not imply a merge gate.
+- Order findings by impact, highest first. For a duplicate source of truth, cite both
+  paths and the shared decision they independently control. Follow the reuse pass.
 - Consolidate repeated symptoms by root cause. List all affected locations and one
   actionable fix. Do not count duplicates as stronger evidence.
 - When torn between two severities, pick the lower one and explain the risk.

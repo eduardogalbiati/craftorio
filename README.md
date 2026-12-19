@@ -2427,7 +2427,7 @@ What is shared by a family lives in a suffix-less skill referenced with `uses:`.
 | `pr-screenshots-{gh,gl}` | CI pusher | Screenshots comment on the PR/MR (GitHub `blob/...?raw=true`, GitLab `-/raw/` URLs) |
 | `prd-writing` | arena, Write & Review (`document_skill`) | PRD structure (user stories, traceable requirements, testing decisions, questions with defaults) and scoring rubric |
 | `project-map` | cartographer | Writes a project's city plan (zones, districts, landmarks, ports as path rules) from evidence, at least 95% of the files matched, read-only; a refresh keeps the ids and names |
-| `reuse-pass` | developer, reviewer | For each new function, constant, mapping table or rule of the diff: search by name, literal values and rule; reuse what exists and check for concrete divergence before blocking |
+| `reuse-pass` | developer, reviewer | For each new function, constant, mapping table or rule of the diff: search by name, literal values and rule; reuse what exists and flag duplicate sources of truth |
 | `review-synthesis` | multi-model review judge | Lead judgment: merge, verify, weigh agreement and nitpicks, act on / consider / noted / dismissed |
 | `rfc-writing` | arena, Write & Review (`document_skill`) | RFC (after the Rust RFC template): motivation, guide- and reference-level explanation, drawbacks, alternatives, prior art, rollout, rubric |
 | `run-retrospective` | run retrospective | Friction, waste, skill gaps and no-ops in a run's logs, turned into proposals with evidence |
