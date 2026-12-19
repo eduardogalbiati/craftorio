@@ -51,7 +51,8 @@ function conflictsOf(runDir) {
     // without filenames, then extract paths from the original Git diagnostic.
     if (!msg || !/conflict/i.test(msg)) continue;
     const prose = String(msg).replace(/[\w@./-]+\.[a-z0-9]{1,12}\b/gi, ' ');
-    if (!/\bconflicts?\b/i.test(prose)) continue;
+    // git and agents also write "conflicting" / "conflicted"
+    if (!/\bconflict(?:s|ed|ing)?\b/i.test(prose)) continue;
     messages.push(clip(msg, 200));
     // git's conflict kinds, "(modify/delete)", and the branches in "modified in run/x" are not paths
     const text = String(msg).replace(/\([^)]*\)/g, ' ').replace(/\b(deleted|modified|renamed) in\s+\S+/gi, '$1 in');
