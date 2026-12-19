@@ -40,7 +40,7 @@ function permitted(/** @type {Workspace} */ ws, /** @type {string} */ file, /** 
 function costPolicy(/** @type {Workspace} */ ws, /** @type {Account} */ account) {
   const prices = readSettings(ws).prices;
   const provider = byId(account.provider);
-  const reports = account.provider === 'claude' || account.provider === 'grok';
+  const reports = provider?.costReported === true;
   const since = readState(ws).accounts[account.id]?.balance?.updatedAt;
   const missing = new Set(readLedger(ws).lines.filter((line) => line.accountId === account.id &&
     line.source === 'unknown' && (!since || Date.parse(line.time) >= Date.parse(since))).map((line) => line.model));

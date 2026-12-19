@@ -25,6 +25,12 @@
 .setup-logo.acv2-logo { width: 34px; height: 34px; margin-top: 0; border: 0; border-radius: 0; background: none; }
 .setup-logo.acv2-logo svg { width: 28px; height: 28px; }
 .acv2-who, .acv2-standing { display: grid; gap: 2px; min-width: 0; }
+/* The sticky Settings search field must not cover a focused action in a stacked card. */
+.acv2-row :is(button, summary) { scroll-margin-block-start: 56px; }
+.acv2-standing details { min-width: 0; }
+.acv2-standing details > summary { cursor: pointer; color: var(--accent); }
+.acv2-standing details:not([open]) > button { display: none; }
+.acv2-standing details > button { max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
 .acv2-line { color: var(--muted); font-size: 12px; overflow-wrap: anywhere; }
 
 .acv2-state { display: flex; align-items: baseline; gap: 7px; overflow-wrap: anywhere; }
