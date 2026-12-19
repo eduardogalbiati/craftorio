@@ -436,6 +436,7 @@ const CHECKED = [
   'packages/engine/service/project-import-deployments.js',
   'packages/engine/service/project-onboarding-deep-analysis.js',
   'packages/engine/service/project-onboarding-e2e.js',
+  'packages/engine/service/project-onboarding-install-failures.js',
   'packages/engine/service/project-onboarding-log.js',
   'packages/engine/service/project-onboarding-push.js',
   'packages/engine/service/project-onboarding-readings.js',

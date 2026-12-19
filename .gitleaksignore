@@ -54,3 +54,6 @@ fronts/analyser/test/security/project-security-file-view-256.test.js:stripe-acce
 # A made-up GitHub token shape (readable "abcdefghij0123456789ABCDEFGHIJ" body) the #616 acceptance test puts in a command's output to check the PR evidence section removes it
 packages/engine/test/run/pr-evidence-616.test.js:github-pat:101
 packages/engine/test/run/pr-evidence-616.test.js:github-pat:151
+
+# A made-up password (readable "hunter2-…-1017") in a repository address to a discard port on 127.0.0.1 that the #1017 acceptance test feeds a failing clone to check the record masks it
+packages/engine/test/service-projects/project-import-failures-1017.test.js:generic-api-key:27

@@ -13,11 +13,15 @@
 // - `followWork({ work, waiting })` is told the work in progress (the names, outermost first) and the channels not
 //   answered yet (`shareWaiting`): what the watchdog of a served engine reads while this thread is held
 //   (domains/machine/engine-watchdog.js).
+// #1013: a synchronous throw inside `named` / `timedAs` (the periodic checks) is recorded once, by the outermost one,
+// as shared.unclassified.failed (@craftorio/shared/event-record recordAtBoundary), and rethrown unchanged. `namedOnly`
+// names without recording, for a caller whose door records the failure itself (a channel). `timed` records nothing.
 
 'use strict';
 
 const { createHook, executionAsyncResource } = require('async_hooks');
 const { performance } = require('perf_hooks');
+const { recordAtBoundary } = require('@craftorio/shared/event-record');
 
 // the last pieces of work kept for heldSince; those shorter than SHORT_MS join the others of their name
 const KEPT = 2000;
@@ -69,10 +73,26 @@ function timed(/** @type {string} */ what, /** @type {() => any} */ fn) {
   }
 }
 
-function named(/** @type {string} */ what, /** @type {() => any} */ fn) {
+// the named work running now (synchronous): only the outermost one records a throw (#1013)
+let depth = 0;
+
+function nameWork(/** @type {string} */ what, /** @type {() => any} */ fn, /** @type {boolean} */ records) {
   const outer = context;
   context = what;
-  try { return timed(what, fn); } finally { context = outer; }
+  depth++;
+  try { return timed(what, fn); } catch (e) {
+    if (records && depth === 1) recordAtBoundary(e, { name: 'shared.unclassified.failed', module: 'shared', evidence: { facts: { work: what } } });
+    throw e;
+  } finally { depth--; context = outer; }
+}
+
+function named(/** @type {string} */ what, /** @type {() => any} */ fn) {
+  return nameWork(what, fn, true);
+}
+
+// named, but a throw is left to the caller to record: a channel's door records its own failure (#1010)
+function namedOnly(/** @type {string} */ what, /** @type {() => any} */ fn) {
+  return nameWork(what, fn, false);
 }
 
 // ---- the work that runs later (traceWork) ---------------------------------------------------------
@@ -156,6 +176,11 @@ module.exports = {
    * @type {<T>(what: string, fn: () => T) => T}
    */
   named,
+  /**
+   * named, a throw not recorded (the caller's door records it: the channels, service/areas/engine-load.js).
+   * @type {<T>(what: string, fn: () => T) => T}
+   */
+  namedOnly,
   noteHeld,
   shareWaiting,
   /**

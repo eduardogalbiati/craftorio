@@ -9,6 +9,10 @@
 //
 // Normalized items emitted via onItem():
 //   { kind: 'spawn' | 'session' | 'thinking' | 'text' | 'tool_call' | 'tool_result' | 'usage' | 'stderr' | 'raw', ... }
+//
+// #1013: a CLI turn that fails (command or folder missing, spawn error, error result, non-zero exit, time limit) is recorded once as
+// provider.turn.failed (@craftorio/shared/event-record) with opts.runId as its run, and rejects with the same error
+// (err.partial kept); the run ending on it adds no second occurrence (R18). A cancel and the mock record nothing.
 
 require('../domains/workspace/legacy-env'); // MULTIAGENT_* → CRAFTORIO_* for scripts and shells written before the rename (T2b)
 const {
@@ -48,6 +52,7 @@ const {
 } = require('./provider-limits');
 const { followAccounts, runOnAccount, turnAccountName } = require('./turn-account');
 const { emptyUsage } = require('@craftorio/shared/providers/usage');
+const { recordFailure } = require('@craftorio/shared/event-record');
 
 function sleep(ms, signal) {
   return /** @type {Promise<void>} */ (new Promise((resolve, reject) => {
@@ -432,7 +437,19 @@ function cliInvocation({ provider, model, effort, providerSessionId, prompt, ext
   return { args, prompt: attachments.length ? `${prompt}\n\n${attachmentsBlock(attachments, provider.type)}` : prompt, promptFile };
 }
 
+// #1013: every way a CLI turn fails (the command or folder missing, a spawn that throws, an error result, a
+// non-zero exit, a timeout) is recorded once here as provider.turn.failed, with the run's id; the rejection is
+// the same error (with err.partial when the turn started). A cancel the person asked for is no failure.
 function runCli(opts, parser) {
+  let turn;
+  try { turn = startCli(opts, parser); } catch (e) { turn = Promise.reject(e); }
+  return turn.catch((err) => {
+    if (err?.message !== 'Cancelled') recordFailure(err, { name: 'provider.turn.failed', module: 'providers', scope: { projectId: opts.projectId || null, runId: opts.runId || null } });
+    throw err;
+  });
+}
+
+function startCli(opts, parser) {
   const { provider, providerSessionId, cwd, timeoutMs, signal, onItem, agentEnv, accountEnv: account, envPlatforms, envPassthrough } = opts;
   const { args, prompt, promptFile } = cliInvocation(opts);
 
