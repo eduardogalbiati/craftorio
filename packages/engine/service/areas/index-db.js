@@ -4,7 +4,6 @@
 // to it here: the run's row, its pending gates and the memory guard's events (#1033).
 
 const fs = require('fs');
-const path = require('path');
 const { releaseUsageIndex } = require('../../domains/local/local-usage');
 const { MEMORY_EVENTS } = require('../../domains/machine/machine-profile');
 const runs = require('../../domains/run/runs');
@@ -83,7 +82,9 @@ module.exports = (ctx) => {
     if (!store) return [];
     try {
       const events = store.guardEvents(from);
-      const kept = new Set([...new Set(events.map((e) => e.run_id))].filter((id) => fs.existsSync(path.join(ctx.ws.runs, id))));
+      if (!events.length) return [];
+      // One directory read instead of a synchronous filesystem probe for every run.
+      const kept = new Set(fs.readdirSync(ctx.ws.runs));
       return events.filter((e) => kept.has(e.run_id));
     } catch (e) { console.error('index.db:', e.message); return []; }
   }
