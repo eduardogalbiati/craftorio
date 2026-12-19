@@ -26,6 +26,9 @@
 // charges box), until (Work in exclusive use for 3 more hours, first in the list, Smart suspended) and distribution (the
 // same with no end, on the read-only Distribution tab). accounts-v2-more and accounts-v2-narrow-menu (#929, with --size
 // 1100x800 --oracle conversation): the Oracle open beside the page, then the More menu or Work's ⋯ menu on its stacked card.
+// experimental-<state> (#931, Advanced opened by the mode itself): off (a workspace that never saved the flags: the three
+// switches off, Alternating and Smart disabled with the reason), on (the three on, the accounts of accounts-v2 with no
+// exclusive use) and locked (Accounts v2 on while Claude night is in exclusive use: its switch disabled with the reason).
 // #984, with the command's own options: the sidebar collapsed (the compact select) is
 // --click "[data-testid=area-menu-toggle]"; the search is --fill "#set-search=language" (a name no setting has: no match).
 // --stable <state> (#171): the stable release check, answered by its simulation hook (no git):
@@ -229,6 +232,12 @@ async function seed({ args, ws, workspace, project }) {
   if (args.mode === 'workspace-refused') pickProjectFolder();
   if (args.mode === 'accounts-v2-add') process.env.CRAFTORIO_SIMULATION_ONLY = '1';
   if (args.mode?.startsWith('accounts-v2')) await seedAccounts(ws, workspace, args.mode);
+  // #931: -off seeds nothing (the defaults); -on the accounts with no exclusive use, -locked those with Claude night's
+  if (args.mode === 'experimental-on') {
+    await seedAccounts(ws, workspace, 'accounts-v2-distribution');
+    workspace.writeSettings(ws, { accountsAlternating: true, accountsSmart: true });
+  }
+  if (args.mode === 'experimental-locked') await seedAccounts(ws, workspace, 'accounts-v2');
 }
 
 // --mode workspace-refused (#106): General › Workspace folder › Change… picks a folder that holds
@@ -257,6 +266,7 @@ const ON_ACCOUNTS = new Set([...Object.keys(EXCLUSIVE_ACCOUNT), 'accounts-v2-exc
 async function afterOpen({ args, click, pause }) {
   if (args.tab) await click(sectionItem(args.tab));
   else if (ON_ACCOUNTS.has(args.mode)) { await click(sectionItem('agents')); await pause?.(400); }
+  else if (args.mode?.startsWith('experimental-')) { await click(sectionItem('advanced')); await pause?.(400); }
   // #927: the menu, then the dialog, opened by the mode itself (the capture keeps no --click of its own)
   const account = EXCLUSIVE_ACCOUNT[args.mode];
   if (account) {
@@ -304,6 +314,9 @@ module.exports = {
     'accounts-v2-next-smart',
     'accounts-v2-next-wait',
     'accounts-v2-waiting',
+    'experimental-locked',
+    'experimental-off',
+    'experimental-on',
     'machine-auto',
     'machine-manual',
     'machine-suggestion',

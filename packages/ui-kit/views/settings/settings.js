@@ -170,6 +170,7 @@ async function renderSettings() {
   state.ws = await api.getWorkspace();
   state.settings = await api.getSettings();
   window.SettingsAccountsV2?.apply();
+  window.SettingsExperimental?.render(); // #931: Advanced › Experimental features
   const ws = state.ws;
   $('#set-ws-path').textContent = ws.root;
   $('#set-ws-registry').textContent = ws.registry || t('settings.general.registry_env');
@@ -984,6 +985,7 @@ registerView({
     for (const sel of ['#set-budget-day', '#set-budget-night']) $(sel).onchange = saveBudgetSettings;
     $('#set-oracle-wake').onchange = saveOracleWake;
     window.SettingsAccountsV2?.apply(); // drawn again for another language
+    window.SettingsExperimental?.render();
   },
   // #740: a visit not opened by the deep link drops it. #245: showView('settings', { tab }) opens that section
   show: (opts) => { window.SettingsClis.onShow(); resetSettingsSearch(); window.SettingsAccountsV2?.visit(); repaintSettingsNav(); renderSettings(); if (opts?.tab) showSettingsTab(opts.tab); },

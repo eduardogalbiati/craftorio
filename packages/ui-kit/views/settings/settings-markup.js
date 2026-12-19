@@ -435,6 +435,11 @@
                   <label class="switch"><input type="checkbox" data-setting="developerMode" data-testid="settings-developer-mode" aria-label="${t('settings.execution.developer')}" /><span></span></label>
                 </div>
               </div>
+              <!-- #931: the switches, the reasons and the note are drawn by settings-experimental.js -->
+              <section class="set-exp" id="set-experimental" data-testid="settings-experimental" aria-labelledby="set-experimental-title">
+                <h3 class="s-subtitle" id="set-experimental-title">${t('settings.experimental.title')}</h3>
+                <div id="set-experimental-body"></div>
+              </section>
               <h3 class="s-subtitle">${t('settings.group.automation')}</h3>
               <div class="s-group">
                 <div class="s-row">
