@@ -19,6 +19,7 @@ const EVENT_CATALOG = {
   'po.label.failed': { module: 'po' },
   'project.clone.completed': { module: 'project' },
   'project.clone.failed': { module: 'project' },
+  'project.clone.marker_failed': { module: 'project' },
   'project.import.removed': { module: 'project' },
   'project.install.completed': { module: 'service-projects' },
   'project.install.failed': { module: 'service-projects' },

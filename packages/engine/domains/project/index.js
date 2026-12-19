@@ -42,6 +42,11 @@ module.exports = {
    */
   get importReadings() { return require('./import-readings'); },
   /**
+   * Keeps on the project's record whether its import's dependency install failed and is still open (#1017).
+   * @returns {typeof import('./projects').keepInstallFailure}
+   */
+  get keepInstallFailure() { return require('./projects').keepInstallFailure; },
+  /**
    * Keeps what a probe checked and adjusted on the project's record (#627).
    * @returns {typeof import('./projects').keepProbeState}
    */

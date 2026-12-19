@@ -471,7 +471,7 @@ function createOnboarding({ projectsDir, reposDir, git = execGit, cli = machineC
     const r = await depsCache.installWithFallback(guarded, { manager: cmd, args, lockfile: deps.lockfile }, { cwd: p.folder });
     const tried = r?.fallback ? { fallback: r.fallback, outOfSync: oneLine(r.outOfSync || '', 160) } : {};
     const why = r?.reason || `${r?.fallback || deps.command} exited with code ${r?.code}`;
-    noteInstall(projectsDir, projectId, projects.importSubject(projectId), r, deps.command, why);
+    noteInstall(projectsDir, p, projects.importSubject(projectId), r, deps.command, why, { wasFailed: deps.status === 'failed', current: projectOf(projectId) });
     change(projectId, { deps: { ...deps, ...tried, ...(r?.code === 0 ? { status: 'installed', reason: undefined } : { status: 'failed', reason: oneLine(why, 160) }) } });
     return status(projectId);
   }

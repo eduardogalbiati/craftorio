@@ -188,8 +188,9 @@ test('#1017 a clone interrupted by a restart, read as failed, leaves one record 
   const { dirs, ob, make } = setup(t, source);
   const id = (await ob.start({ name: 'Shop', repo: REPO })).projectId;
   await statusWhen(ob, id, ready, 'the clone works');
-  // as a process stopped mid-clone left it: a cloning record with no clone job
-  projects.updateProject(dirs.projects, id, { status: 'cloning' });
+  // as a process stopped mid-clone left it: a cloning record with no clone job (its file written as that process left it)
+  const file = path.join(dirs.projects, `${id}.json`);
+  fs.writeFileSync(file, JSON.stringify({ ...JSON.parse(fs.readFileSync(file, 'utf8')), status: 'cloning' }, null, 2));
   const records = await watch(t, dirs);
   const restarted = make();
   for (let i = 0; i < 3; i++) {

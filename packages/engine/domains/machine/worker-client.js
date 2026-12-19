@@ -37,9 +37,16 @@ function workerClient(file, { workerData, env } = {}) {
       if (error) p.reject(Object.assign(new Error(error), { answered: true })); // the work itself failed
       else p.resolve(result);
     });
-    w.on('error', (e) => { if (worker === w) worker = null; failAll(recordFailure(e, WORKER_FAILED)); });
+    // A worker already replaced (its `error` came first, then a new call started the next one) no
+    // longer owns the calls waiting: its late `exit` must not fail the next worker's calls.
+    w.on('error', (e) => {
+      if (worker !== w) return;
+      worker = null;
+      failAll(recordFailure(e, WORKER_FAILED));
+    });
     w.on('exit', () => {
-      if (worker === w) worker = null;
+      if (worker !== w) return;
+      worker = null;
       if (!pending.size) return; // an idle stop (unref lets it go): nothing was lost
       failAll(recordFailure(new Error('The worker thread stopped.'), WORKER_FAILED));
     });
