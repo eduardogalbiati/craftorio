@@ -17,7 +17,8 @@
 // - The note: runs in progress keep the value they started with (engine/run/accounts.js reads the flag once).
 // The heading and the container are settings-markup.js's (inside data-spage="advanced"); this file draws the rest.
 // window.SettingsExperimental:
-//   render()   settings.js drew the page, or the settings changed: draws the group and reads the exclusive use again
+//   render()   settings.js drew the page: draws the group and reads the exclusive use again (on settings:changed only
+//              the group is drawn, and the exclusive use read again only when Accounts v2 turned on or off)
 // data-testid: settings-experimental (the group, settings-markup.js), settings-experimental-accounts-v2, -alternating,
 // -smart (the switches' inputs), settings-experimental-beta, settings-experimental-reason-<id> (shown while its switch is
 // disabled), settings-experimental-error (a refused change), settings-experimental-note.
@@ -52,6 +53,7 @@
   /** @type {ReturnType<typeof setTimeout> | null} */
   let timer = null;
   let armedFor = '';
+  let readWithV2 = false; // whether Accounts v2 was on at the last read of the exclusive use
 
   const valueOf = (/** @type {Feature} */ f) => (pending?.key === f.key ? pending.value : settings()[f.key] === true);
 
@@ -132,7 +134,8 @@
 
   // Exclusive use, from accounts:list: only asked with Accounts v2 on (off, no accounts channel is called)
   async function readExclusive() {
-    if (!v2On()) {
+    readWithV2 = v2On();
+    if (!readWithV2) {
       asked++;
       setExclusive(null);
       return;
@@ -150,9 +153,17 @@
     readExclusive();
   }
 
+  // Settings changed: the group is drawn again, but accounts:list is read again only when Accounts v2 itself turned on
+  // or off (another setting, a strategy flag or the cost unit, says nothing new about the exclusive use, #925)
+  function settingsChanged() {
+    changes++;
+    paint();
+    if (v2On() !== readWithV2) readExclusive();
+  }
+
   function start() {
     // interface-language.js has put the new settings in state.settings
-    api.onSettingsChanged?.(() => { changes++; render(); });
+    api.onSettingsChanged?.(settingsChanged);
     api.onAccountsChanged?.(() => readExclusive());
     render();
   }
