@@ -32,6 +32,7 @@ function renderRunGates() {
     : [{ c: { id: true }, key: 'approve', label: g.approve?.label || t('common.approve') }, { c: { id: false }, key: 'reject', label: g.reject?.label || t('run.reject') }]);
   box.innerHTML = gates.map((raw) => { // #767 the Oracle's advice, when it names an option, is the card's one recommendation
     const g = v.past || typeof runGateAdvised !== 'function' ? raw : runGateAdvised(raw), validation = g.step_id === 'developer_check';
+    const ci = !v.past && gates.length === 1 && g.step_id === 'ci_failed';
     const rows = choiceRows(g);
     const buttons = gateOptionsHtml(g, rows, (c) => (typeof c.id === 'boolean' ? `data-testid="run-gate-choice" data-answer="${c.id}"`
       : `data-choice="${esc(c.id)}"${c.intent ? ` data-intent="${esc(c.intent)}" title="${esc(c.title)}"` : ''}${c.feedback_required ? ' data-needs-text="1"' : ''} data-testid="run-gate-choice"`)) + (validation ? '' : window.GateOracle?.gateOracleButtonHtml(g) || '');
@@ -43,14 +44,16 @@ function renderRunGates() {
     // #30: a check_environment gate says its cause in one line, in the interface language, instead of its card
     const envText = typeof gateEnvironmentText === 'function' ? gateEnvironmentText(g) : '';
     // #166: the "New dependency" gate's packages lead its card; #438: the card in its fixed shape, Details last
-    const card = envText ? `<p class="gate-card-what" data-testid="check-environment-message">${esc(envText)}</p>` : (typeof gateDependenciesHtml === 'function' ? gateDependenciesHtml(g) : '') + gateCardHtml(g.run_id, g, { decisionOnly: validation });
+    const card = envText ? `<p class="gate-card-what" data-testid="check-environment-message">${esc(envText)}</p>` : (typeof gateDependenciesHtml === 'function' ? gateDependenciesHtml(g) : '') + gateCardHtml(g.run_id, g, { decisionOnly: validation, deferTurns: ci });
     const analysis = `<div class="small hidden" data-gate-analysis="${esc(g.approval_id)}"><b>${t('run.oracle_gate_analysis')}</b><p class="gate-card-what" data-testid="gate-oracle-analysis"></p></div>`;
-    const turns = validation ? window.gateNextTurnsHtml?.(g.run_id, g) || '' : '';
+    const turns = validation || ci ? window.gateNextTurnsHtml?.(g.run_id, g) || '' : '';
     const tools = gateToolsHtml(g, { previewOnly: validation });
-    const main = `<div class="run-gate-head"><b>${t('run.approval_required')}</b>${validation ? '' : window.gateStatusBadgeHtml?.(g) || ''}<span class="muted small mono"><span data-gate-run-label>${esc(label)}</span>${esc(`step: ${g.step_id}`)}</span></div>
-      ${card}${analysis}${validation ? '' : tools}<div class="row gate-choices run-gate-actions">${buttons}</div>${field}${envText ? gateFooterHtml({ ...g, message: '', brief: null, shape: g.shape && { ...g.shape, details: [] } }) : gateFooterHtml(g, turns + parts.reportHtml + notes.notesHtml, { fullHtml: message, tools: validation ? tools : '' })}`;
+    // Keep the decision and its consequences visible. Diagnostics stay available in Details.
+    const technical = ci ? analysis + tools : '';
+    const main = `<div class="run-gate-head"><b>${ci ? t('run.banner_question') : t('run.approval_required')}</b>${validation || ci ? '' : window.gateStatusBadgeHtml?.(g) || ''}<span class="muted small mono"><span data-gate-run-label>${esc(label)}</span>${esc(`step: ${g.step_id}`)}</span></div>
+      ${card}${ci ? '' : analysis}${validation || ci ? '' : tools}<div class="row gate-choices run-gate-actions">${buttons}</div>${field}${envText ? gateFooterHtml({ ...g, message: '', brief: null, shape: g.shape && { ...g.shape, details: [] } }) : gateFooterHtml(g, technical + turns + parts.reportHtml + notes.notesHtml, { fullHtml: message, tools: validation ? tools : '' })}`;
     const side = validation ? '' : gateSideHtml(g), rec = gateShapeOf(g).recommend?.key;
-    return `<div class="run-gate ${gateStatusClass(g)}${validation ? ' run-validation' : ''}${side ? ' run-gate-wide' : ''}" data-testid="run-gate" data-approval="${esc(g.approval_id)}" data-run="${esc(g.run_id)}"${rec ? ` data-recommend="${esc(rec)}"` : ''}>${side ? `<div class="run-gate-main">${main}</div>${side}` : main}</div>`;
+    return `<div class="run-gate ${gateStatusClass(g)}${ci ? ' run-ci-decision' : ''}${validation ? ' run-validation' : ''}${side ? ' run-gate-wide' : ''}" data-testid="run-gate" data-approval="${esc(g.approval_id)}" data-run="${esc(g.run_id)}"${rec ? ` data-recommend="${esc(rec)}"` : ''}>${side ? `<div class="run-gate-main">${main}</div>${side}` : main}</div>`;
   }).join('') + answered.map(({ gate: g, note }) => `<div class="run-gate run-gate-answered" data-testid="run-gate" data-approval="${esc(g.approval_id)}" data-run="${esc(g.run_id)}"><div class="run-gate-head"><b>${esc(note)}</b><span class="muted small mono">${esc(`step: ${g.step_id}`)}</span></div></div>`).join('');
   if (v.past) {
     for (const action of box.querySelectorAll('button, input, textarea, select')) {
@@ -115,7 +118,10 @@ function focusRunGate() {
   requestAnimationFrame(() => {
     const card = $('#run-gates .run-gate');
     const notice = card?.closest('.run-notice');
-    if (notice?.dataset.prGate === 'closed') notice.dataset.prGate = 'open';
+    if (notice?.dataset.prGate === 'closed') {
+      notice.dataset.prGate = 'open';
+      window.PrMonitorCard.syncGateToggle?.(notice);
+    }
     const heading = notice?.dataset.prGate === 'open' && window.PrMonitorCard.gateHeading(card);
     // scrolls the Run view only, never the page (#208: scrollIntoView also scrolled the page sideways)
     const view = card?.closest('.view');

@@ -9687,6 +9687,8 @@
   "run.banner_failures": "CI failed {count} times.",
   "run.banner_failed": "CI failed",
   "run.banner_check_ci": "Check the CI results to continue.",
+  "run.banner_collapse": "Collapse",
+  "run.banner_question": "How would you like to continue?",
   "run.banner_decide": "Decide",
   "run.banner_blocked": "Merge blocked",
   "run.banner_conflict": "Conflict with {base}.",

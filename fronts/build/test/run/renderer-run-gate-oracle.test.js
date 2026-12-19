@@ -41,11 +41,11 @@ function gateRecord(step) {
   return JSON.parse(JSON.stringify(events.find((e) => e.type === 'approval.requested').payload));
 }
 
-async function gatePage() {
+async function gatePage(step = STEP) {
   I18n.setLanguage('en');
   const page = await loadPage();
   page.sandbox.I18n.setLanguage('en');
-  const record = gateRecord(STEP);
+  const record = gateRecord(step);
   let seq = 0;
   const fire = (ev) => { for (const fn of page.handlers.onEvent || []) fn({ run_id: 'r1', seq: ++seq, ts: '2026-12-14T10:00:00.000Z', ...ev }); };
   fire({ type: 'workflow.started', workflow: 'fixture', version: '1', mock: false, inputs: {}, steps: [{ id: record.step_id }] });
@@ -64,6 +64,17 @@ async function gatePage() {
   };
   return { page, advise, draw };
 }
+
+test('CI decision keeps diagnostics under Details without changing the selected answer', async () => {
+  const { page, advise, draw } = await gatePage({ ...STEP, id: 'ci_failed' });
+  advise(ADVICE);
+  const card = await draw();
+  assert.match(card.querySelector('.run-gate-head').textContent, /How would you like to continue/);
+  assert.ok(card.querySelector('.gate-details [data-gate-analysis]'));
+  assert.ok(card.querySelector('.run-oracle-column'));
+  assert.equal(checked(card), 'changes');
+  assert.deepEqual(page.callsTo('resolveApproval'), []);
+});
 
 const optionOf = (card, id) => card.querySelector(`[data-testid="run-gate-choice"][data-choice="${id}"]`).closest('.gate-option');
 const checked = (card) => card.querySelector('.gate-option-radio:checked')?.closest('.gate-option').querySelector('[data-testid="run-gate-choice"]').getAttribute('data-choice') ?? null;

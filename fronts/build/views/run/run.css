@@ -415,9 +415,16 @@
 #view-run .run-notice[data-pr-tone="green"] { --run-tone: #53d99a; --rb-surface: #162922; }
 .run-notice #run-pr-monitor { flex: 1; min-width: 0; padding: 0; border: 0; container: pr-banner / inline-size; }
 .run-notice[data-pr-gate="closed"] #run-gates { display: none; }
-.run-notice[data-pr-gate="open"] { flex-direction: column; align-items: stretch; }
-.run-notice[data-pr-gate="open"] #run-pr-monitor { order: -1; flex: auto; }
-.run-notice[data-pr-gate="open"] #run-gates { flex: auto; padding: 0 16px 8px 13px; }
+/* Keep the status colour on the summary and left edge while a decision is open. */
+#view-run .run-notice[data-pr-gate="open"],
+#view-run .run-notice:not([data-pr-tone]):has(.run-gates:not(.hidden) .run-gate:not(.run-gate-answered)) {
+  background: #11141b; box-shadow: inset 0 0 0 1px #343a48;
+}
+.run-notice[data-pr-gate="open"] { flex-direction: column; align-items: stretch; gap: 0; }
+.run-notice[data-pr-gate="open"] #run-pr-monitor {
+  order: -1; flex: auto; background: var(--rb-surface); border-bottom: 1px solid #ffffff20;
+}
+.run-notice[data-pr-gate="open"] #run-gates { flex: auto; padding: 20px; max-height: 60vh; }
 #run-pr-monitor .rb-card {
   display: block; max-width: none; padding: 0; border: 0; background: transparent;
   --rb-line: #ffffff24;
@@ -470,6 +477,8 @@ button.rb-number { font: inherit; color: inherit; background: transparent; borde
 .rb-card .rb-skip { --rb-check: var(--muted); }
 .rb-count { color: #cbd4e4; font-size: 12px; column-gap: 16px; }
 .rb-check-dot { gap: 6px; }
+.run-notice[data-pr-gate] .rb-count { column-gap: 8px; }
+.run-notice[data-pr-gate] .rb-check-dot { gap: 4px; flex-wrap: nowrap; }
 .rb-check-dot::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: var(--rb-check); }
 .rb-act { justify-content: flex-end; gap: 12px; flex-wrap: nowrap; }
 .rb-icons { flex-wrap: nowrap; gap: 1px; padding-right: 10px; border-right: 1px solid var(--rb-line); }
@@ -488,6 +497,9 @@ button.rb-number { font: inherit; color: inherit; background: transparent; borde
 .run-notice:is([data-pr-tone="yellow"], [data-pr-tone="red"]) .rb-icons { padding-right: 6px; }
 .rb-act .btn.rb-primary { min-width: 116px; background: var(--run-tone); color: #14171d; border-color: transparent; }
 .run-notice[data-pr-tone="yellow"] .rb-primary { min-width: 156px; }
+.run-notice[data-pr-gate="open"] .rb-primary {
+  background: transparent; color: var(--run-tone); border-color: currentColor;
+}
 .rb-icons .rb-warn { color: var(--yellow); }
 .rb-icons .rb-alert { color: var(--red); }
 .rb-icons button:hover, .rb-trigger:hover, .rb-brief .rb-copy:hover { background: var(--rb-line); }
@@ -639,13 +651,64 @@ button.rb-number { font: inherit; color: inherit; background: transparent; borde
 /* Developer check keeps the preview with the decision. Files live in Artifacts. */
 .run-validation .gate-confirm-row { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
 .run-validation .gate-tools { margin: 0; }
+/* Run decisions share the same surfaces with and without PR monitoring. */
+#run-gates {
+  --gate-surface: #1c212d; --gate-line: #414b60; --gate-secondary: #c8d2e5;
+  font-size: var(--control-font); color: #f2f4fc;
+}
+#run-gates .run-ci-decision .run-gate-head b { font-size: var(--font-l); line-height: var(--line-l); color: #f2f4fc; }
+#run-gates .run-ci-decision.run-advised:has(.run-oracle-advice[data-state="ready"] .run-oracle-advice-option) .gate-recommendation[data-by="oracle"] { display: none; }
+#run-gates .run-oracle-advice-evidence li { white-space: normal; overflow-wrap: anywhere; }
+#run-gates .gate-option-list, #run-gates .run-oracle-advice {
+  background: var(--gate-surface); border-color: var(--gate-line);
+}
+#run-gates .gate-option { border-color: #3b4354; }
+#run-gates .gate-option:first-child { border-start-start-radius: 9px; border-start-end-radius: 9px; }
+#run-gates .gate-option:last-child { border-end-start-radius: 9px; border-end-end-radius: 9px; }
+#run-gates .gate-option:has(:enabled:hover) { background: #ffffff05; }
+#run-gates .gate-option .gate-choice:hover { background: transparent; }
+#run-gates .gate-option:has(.gate-option-radio:checked) { background: #253351; box-shadow: inset 3px 0 #92b3ff; }
+@media (forced-colors: none) {
+  #run-gates .gate-option-radio {
+    appearance: none; border: 2px solid #9caac4; border-radius: 50%; background: #131721;
+  }
+  #run-gates .gate-option-radio:not(:focus-visible) { outline: none; }
+  #run-gates .gate-option-radio:checked {
+    border-color: #9cbaff; background: #9cbaff; box-shadow: inset 0 0 0 4px var(--gate-surface);
+  }
+}
+#run-gates .gate-option .gate-choice-label, #run-gates .run-oracle-advice-head {
+  font-size: 15px; font-weight: 700; color: #f5f7ff;
+}
+#run-gates .gate-option .gate-choice-help, #run-gates .run-oracle-advice-reason,
+#run-gates .question-balloon:is(.question-balloon-reason, .question-balloon-answer) {
+  font: 500 var(--control-font)/1.55 var(--brand-font); color: var(--gate-secondary);
+}
+#run-gates .gate-confirm-row:not(:empty) { margin-top: var(--space-2); }
+#run-gates .btn.sm { font-size: var(--control-font); min-height: 36px; }
+#run-gates .gate-confirm:disabled {
+  background: #272e3e; border-color: #3c465c; color: #aebad1; opacity: 1; cursor: not-allowed;
+}
+#run-gates .gate-details, #run-gates .run-oracle-advice-evidence { font-size: var(--font-m); color: var(--gate-secondary); }
+#run-gates .gate-details summary, #run-gates .run-oracle-advice-option { color: var(--brand-selected-text); }
+#run-gates .run-oracle-advice { padding: var(--space-4); gap: var(--space-2); margin-bottom: var(--space-1); }
+#run-gates [data-gate-oracle] {
+  justify-self: start; margin-top: var(--space-1); background: #27344d; color: #c7daff; border-color: #50658c;
+}
+#run-gates [data-gate-oracle]:enabled:hover { background: #34466a; }
+#run-gates .question-ask-input, #run-gates .question-open { border-color: #535e75; background: #171b25; }
+#run-gates .question-ask-input::placeholder, #run-gates .question-open { color: #afbbd1; }
+#run-gates .question-ask-input:focus, #run-gates .question-open:hover { border-color: #99baff; }
+
 /* Align the radio with the first title line even when the badge wraps. */
-.run-gates .gate-option { --title-line: 24px; --inset: 6px; column-gap: 4px; padding-block: 4px; }
+.run-gates .gate-option { --title-line: 21px; --inset: 6px; column-gap: 7px; padding: 9px 15px; }
 .run-gates .gate-option .btn.gate-choice { padding-block: var(--inset); }
 .run-gates .gate-choice-label { line-height: var(--title-line); }
 .run-gates .gate-choice-head { align-items: flex-start; }
-.run-validation .gate-choice-help { font-size: 13px; }
-.run-validation .gate-details summary { color: var(--text); }
+@container run-view (max-width: 640px) {
+  .run-notice[data-pr-gate="open"] #run-gates { padding: var(--space-4) var(--space-3); }
+  .run-gates .gate-option { padding-inline: var(--space-2); column-gap: 2px; }
+}
 .run-gates .gate-option-radio { margin-top: calc(var(--inset) + 1px + (var(--title-line) - 18px) / 2); }
 .run-validation .gate-tools:has(.gate-app-setup:not(.hidden)) { flex-basis: 100%; }
 .run-validation .gate-app-setup { position: static; flex-basis: 100%; max-width: 440px; }

@@ -163,6 +163,8 @@ test('#816 Decide opens the CI gate at its question even when the gate content w
   });
   assert.match(box.innerHTML, /data-pr-gate-open[^>]*>Decide<\/button>/);
   assert.equal(notice.dataset.prGate, 'closed');
+  const toggle = { dataset: { openLabel: 'Decide' }, setAttribute(k, v) { this[k] = v; } };
+  notice.querySelector = (s) => s === '[data-pr-gate-open]' ? toggle : null;
   gates.scrollTop = 180;
   const banner = { closest: (selector) => selector === '.run-notice' ? notice : null };
   const button = {
@@ -173,6 +175,13 @@ test('#816 Decide opens the CI gate at its question even when the gate content w
   assert.equal(notice.dataset.prGate, 'open');
   assert.equal(gates.scrollTop, 0);
   assert.equal(focused[0]?.preventScroll, true);
+  assert.equal(toggle.textContent, 'Collapse');
+  assert.equal(toggle['aria-expanded'], 'true');
+  click({ target: { closest: () => button } });
+  assert.equal(notice.dataset.prGate, 'closed');
+  assert.equal(toggle.textContent, 'Decide');
+  assert.equal(toggle['aria-expanded'], 'false');
+  assert.equal(focused.length, 1);
 });
 
 test('#816 CI reported as failed has a failure heading and CI timing uses its real finish event', () => {
