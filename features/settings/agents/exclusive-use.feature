@@ -7,8 +7,8 @@ Feature: Exclusive use, all work on one account for a while
   # Simulated data only: the accounts are written into the scratch workspace, and the folders of the ones that
   # start exclusive use hold a made-up sign-in, as the start checks the sign-in now. No CLI starts and no
   # provider is called. Personal and Codex client cannot start it (paused, signed out).
-  @issue-927 @issue-928
-  Scenario: The owner chooses how long to use only one account, sees what waits and what an API account costs, starts it, finds the distribution locked meanwhile and returns to it
+  @issue-927 @issue-928 @issue-931
+  Scenario: The owner chooses how long to use only one account, sees what waits and what an API account costs, starts it, finds the distribution and the Accounts v2 switch locked meanwhile and returns to it
     Given the app is open with Accounts v2, Alternating and Smart on and these accounts, the last one first in priority:
       | account      | provider | type         | situation                                                    |
       | Work         | claude   | subscription | signed in on its own folder, its 5 hours renewing in 2 hours |
@@ -87,6 +87,13 @@ Feature: Exclusive use, all work on one account for a while
     When another window starts the exclusive use of "Work" until it is turned off
     Then the Distribution tab shows the exclusive use banner of "Work" with no end, the suspended strategy "Priority" and "Return to distribution"
     And the distribution cannot be changed, its values still shown
-    When I end the exclusive use with "Return to distribution"
+    # #931: meanwhile Accounts v2 cannot be turned off, and Advanced says why; it can once the exclusive use ends
+    When I open the "Advanced" settings tab
+    Then the experimental feature "Accounts v2" is on, disabled, saying an account is in exclusive use
+    When I open the "Agents and accounts" settings tab
+    And I open the "Distribution" tab of Agents and accounts
+    And I end the exclusive use with "Return to distribution"
     Then the distribution can be changed again, with no exclusive use banner
     And the switching threshold is 60%
+    When I open the "Advanced" settings tab
+    Then the experimental feature "Accounts v2" is on, and can be changed
