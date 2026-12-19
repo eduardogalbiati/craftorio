@@ -30,8 +30,8 @@ function load({ api, gate } = {}) {
   vm.runInContext(read('..', '..', '..', 'packages', 'shared', 'pr-card.js'), sandbox);
   vm.runInContext(read('views', 'runchat', 'pr-monitor-card.js'), sandbox);
   if (gate) vm.runInContext(read('views', 'run', 'run.js'), sandbox);
-  installClock(sandbox, Date.parse('2026-11-07T10:05:00Z'));
-  return { render: (v) => sandbox.window.PrMonitorCard.renderRun(v), box, click: handlers.click, gates, notice };
+  const clock = installClock(sandbox, Date.parse('2026-11-07T10:05:00Z'));
+  return { sandbox, clock, render: (v) => sandbox.window.PrMonitorCard.renderRun(v), box, click: handlers.click, gates, notice };
 }
 
 const READY = {
@@ -198,4 +198,58 @@ test('#816 CI reported as failed has a failure heading and CI timing uses its re
     output: { pr_url: READY.url, ci_status: 'failed' } });
   render(view);
   assert.match(box.innerHTML, /CI failed<\/b><span>Ended at 10:04 · 4 min/);
+});
+
+test('CI gate follows external retries without a new engine event or a gate decision', async () => {
+  let calls = 0;
+  let ci = { status: 'failed', total: 40, passed: 37, running: ['win', 'mac'], failed: ['ci/tested'] };
+  const { render, box, clock, sandbox } = load({ api: {
+    async listPullRequests() {
+      calls++;
+      if (!ci) throw new Error('offline');
+      return { projects: [{ projectId: 'p', pulls: [{ url: READY.url, headSha: '98e16233', ci }] }] };
+    },
+  } });
+  const view = {
+    run: { id: 'r1', projectId: 'p', status: 'running' },
+    events: [{ type: 'step.finished', step_id: 'ci', ts: READY.ts, output: { ci_status: 'failed', pr_url: READY.url } }],
+    approvals: new Map([['a4', { step_id: 'ci_failed', approval_id: 'a4' }]]),
+  };
+  const refresh = async () => { render(view); await settle(); render(view); };
+  let timer;
+  sandbox.clearTimeout = () => {};
+  sandbox.setTimeout = (cb, ms) => { timer = { cb, ms }; };
+  sandbox.scheduleRender = () => render(view);
+  const start = sandbox.Date.now();
+  await refresh();
+  assert.equal(calls, 1);
+  assert.match(box.innerHTML, /CI in progress/);
+  assert.match(box.innerHTML, /98e1623/);
+  assert.match(box.innerHTML, /37 passed/);
+  assert.match(box.innerHTML, /1 failed/);
+  assert.match(box.innerHTML, /Oracle advice/);
+  ci = READY.ci;
+  clock(start + 30000);
+  sandbox.document.hidden = true;
+  await refresh();
+  assert.equal(calls, 1);
+  sandbox.document.hidden = false;
+  assert.equal(timer.ms, 30000);
+  timer.cb();
+  await settle();
+  assert.equal(calls, 2);
+  assert.match(box.innerHTML, /CI passed/);
+  assert.match(box.innerHTML, /data-pr-gate-open/);
+  assert.deepEqual(actions(box.innerHTML), []);
+  assert.equal(view.approvals.size, 1);
+  ci = null;
+  clock(start + 60000);
+  await refresh();
+  assert.equal(calls, 3);
+  assert.match(box.innerHTML, /CI passed/);
+  assert.match(box.innerHTML, /Could not refresh the checks/);
+  sandbox.state.view = 'home';
+  clock(start + 90000);
+  timer.cb();
+  assert.equal(calls, 3);
 });

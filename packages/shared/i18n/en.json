@@ -9668,6 +9668,7 @@
   "run.pr_ci_passed": "CI passed",
   "run.pr_ci_draft": "Draft until CI passes",
   "run.pr_ci_checks": "Checking the pull request",
+  "run.pr_gate_history": "The decision and any Oracle advice refer to the failure that paused the run.",
   "run.pr_ci_stale": "Could not refresh the checks",
   "run.banner_green": "All green.",
   "run.banner_all_passed": "Checks passed",
