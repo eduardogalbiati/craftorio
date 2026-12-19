@@ -272,7 +272,7 @@ for (const [what, platform, accounts, subscriptions] of /** @type {[string, stri
     const { connectionTypes } = await s.api['accounts:list']();
     assert.equal(Array.isArray(connectionTypes), true, 'accounts:list answers connectionTypes');
     const given = Object.fromEntries(connectionTypes.map(({ provider, type, offered, reason }) => [`${provider} ${type}`, { offered, reason }]));
-    const expected = ['claude', 'codex', 'grok'].flatMap((p) => [[`${p} subscription`, subscriptions[p] ?? OFFERED], [`${p} api`, NOT_PROVED]]);
+    const expected = ['claude', 'codex', 'grok'].flatMap((p) => [[`${p} subscription`, subscriptions[p] ?? OFFERED], [`${p} api`, p === 'claude' ? subscriptions[p] ?? OFFERED : NOT_PROVED]]);
     assert.deepEqual(given, Object.fromEntries(expected));
     assert.equal(connectionTypes.length, 6);
   });

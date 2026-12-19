@@ -201,7 +201,9 @@
     const box = (/** @type {string} */ inside) => (
       `<div class="acv2-usage" id="${usageId}" role="group" aria-label="${sayUse('toggle', { name })}" data-testid="accounts-v2-usage">${inside}</div>`);
     if (type === 'api') return box(spendingDetails(account));
-    const names = WINDOWS.filter((w) => windows[w] && !windows[w].noLimit);
+    const available = WINDOWS.filter((w) => windows[w] && !windows[w].noLimit);
+    const measured = available.filter((w) => windows[w].usedPercent != null || windows[w].tokens != null || windows[w].end);
+    const names = measured.length ? measured : available;
     if (!names.length) return box(WINDOWS.map((w) => `<p class="acv2-line">${say(`no_limit.${w}`)}</p>`).join(''));
     const chosen = names.includes(wanted) ? wanted : names[0];
     const figure = windows[chosen];

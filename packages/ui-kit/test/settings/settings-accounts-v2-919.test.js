@@ -217,11 +217,11 @@ test('#919 every row can be reached with the keyboard', async () => {
   assert.deepEqual(s.rows().map(reachable), IDS.map(() => true));
 });
 
-test('#919 a subscription shows its two windows with their renewal in the workspace\'s time zone', async () => {
+test('#919 a subscription shows its available windows with their renewal in the workspace\'s time zone', async () => {
   const s = await open();
   assert.match(s.text('personal'), /38\s?%/);
   assert.match(s.text('personal'), /14:20/); // 17:20 UTC in São Paulo
-  assert.match(s.text('personal'), /no weekly limit/i);
+  assert.doesNotMatch(s.text('personal'), /weekly|unknown/i);
   assert.match(s.text('team'), /10\s?%.*20\s?%/);
   assert.match(s.text('team'), /14:20.*09:00/);
   assert.doesNotMatch(s.text('team'), /no weekly limit/i);
@@ -287,11 +287,11 @@ function assertNoFigure(row) {
   assert.doesNotMatch(row.outerHTML, /width:\s*0/);
 }
 
-test('#919 official, estimate and unknown are told apart in words', async () => {
+test('#919 official and estimated quotas are labelled, absent readings are omitted', async () => {
   const both = (source) => ({ 'five-hour': used(30, '2030-01-10T17:20:00.000Z', source), weekly: used(40, '2030-01-12T12:00:00.000Z', source) });
   const s = await open({ list: listOf([subscription('a', { windows: both('official') }), subscription('b', { windows: both('estimate') }), subscription('c', { windows: { 'five-hour': UNKNOWN, weekly: UNKNOWN } })]) });
   const words = (id) => ['official', 'estimate', 'unknown'].filter((word) => s.text(id).toLowerCase().includes(word));
-  assert.deepEqual([words('a'), words('b'), words('c')], [['official'], ['estimate'], ['unknown']]);
+  assert.deepEqual([words('a'), words('b'), words('c')], [['official'], ['estimate'], []]);
   assertNoFigure(s.row('c'));
 });
 
@@ -302,9 +302,9 @@ test('#919 without a percentage the row shows the tokens used and says the capac
   assertNoFigure(s.row('a'));
 });
 
-test('#919 Grok with no known limit says unknown and shows its use of the day', async () => {
+test('#919 Grok without a window still shows its use of the day', async () => {
   const s = await open();
-  assert.match(s.text('grok'), /unknown/i);
+  assert.doesNotMatch(s.text('grok'), /unknown/i);
   assert.match(s.text('grok'), /today/i);
   assert.match(s.text('grok'), /8[.,]3/); // 8,300 or 8.3k
   assertNoFigure(s.row('grok'));
@@ -530,4 +530,13 @@ test('#919 the page changes language when it is shown again', async () => {
   await settle(20);
   await s.visit();
   assert.deepEqual([s.said('count'), titles(s.page).includes('Agentes e contas')], ['4 de 8 disponíveis', true]);
+});
+
+test('a weekly-only plan omits the empty five-hour window and preserves official zero', async () => {
+  const s = await open({ list: listOf([subscription('single', { provider: 'codex', type: null, windows: {
+    'five-hour': UNKNOWN, weekly: used(0, '2030-01-12T12:00:00.000Z'),
+  } })]) });
+  assert.equal(s.row('single').querySelectorAll('.acv2-figure').length, 1);
+  assert.match(s.text('single'), /0%/);
+  assert.doesNotMatch(s.text('single'), /unknown|no use today|5 hours/i);
 });

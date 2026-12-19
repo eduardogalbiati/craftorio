@@ -255,3 +255,13 @@ for (const [what, usd] of /** @type {[string, number][]} */ ([['equal to', 5], [
     assert.deepEqual([state, available, balance.usd], ['protected-balance', false, usd]);
   });
 }
+
+test('prepaid progress starts again at each manually reported balance', async t => {
+  const s = await setup(t, { limits: { minBalanceUsd: 1 }, balance: 200 });
+  await s.call(OPUS, tokens(10), 50);
+  const before = (await s.key()).balance;
+  assert.deepEqual([before.initialUsd, before.usd, before.minUsd], [200, 150, 1]);
+  await s.updateBalance(300);
+  const after = (await s.key()).balance;
+  assert.deepEqual([after.initialUsd, after.usd, after.minUsd], [300, 300, 1]);
+});

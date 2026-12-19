@@ -59,7 +59,7 @@
   /**
    * @typedef {{ id: string, name: string, provider: string, type: 'subscription' | 'api' | null, position: number, state: string, available: boolean,
    *   reasons: string[], limits: { threshold?: number, minBalanceUsd?: number, dailyUsd?: number, weeklyUsd?: number, monthlyUsd?: number }, today: Today, windows?: Record<string, WindowFigure>,
-   *   balance?: { usd: number | null, minUsd: number | null, source: string, complete?: boolean }, periods?: PeriodFigure[] }} Account
+   *   balance?: { usd: number | null, initialUsd?: number, minUsd: number | null, source: string, complete?: boolean }, periods?: PeriodFigure[] }} Account
    */
   /** @typedef {{ strategy: string, strategyInForce: string, threshold: number, reserve: boolean, policy: string, order: string[] }} Distribution */
   /** @typedef {{ revision: number, distribution: Distribution, connectionTypes?: { provider: string, type: string, offered: boolean, reason: string | null }[], accounts: Account[], recordedSince?: string | null, exclusiveUse: { accountId: string, since: string, until: string | null } | null, waiting: { title: string | null, agent: string, provider: string, reason: string | null, nextAttempt: string | null }[] }} List */
@@ -185,20 +185,28 @@
     return amountFigure(say(`spent.${period}`), html(atLeast(usd, complete)), [p.source === 'official' ? '' : source(p.source)]) + amountFigure(say(`cap.${period}`), free, []);
   }
 
-  function balanceFigure(/** @type {NonNullable<Account['balance']>} */ { usd, minUsd, complete }) {
-    const minimum = minUsd === null ? '' : amountFigure(say('minimum'), I18n.formatCost(minUsd), []);
-    return amountFigure(say('balance'), usd === null ? source('unknown') : html(atMost(usd, complete)), [usd === null ? '' : source('estimate')]) + minimum;
+  function balanceFigure(/** @type {NonNullable<Account['balance']>} */ { usd, initialUsd, minUsd, complete }) {
+    const threshold = minUsd == null ? '' : `<span class="acv2-threshold">${say('minimum')} ${I18n.formatCost(minUsd)}</span>`;
+    const available = usd === null ? source('unknown') : html(atMost(usd, complete));
+    if (usd !== null && initialUsd != null && initialUsd > 0) {
+      const percent = Math.min(100, spentPercent(Math.max(0, initialUsd - usd), initialUsd));
+      return figure(say('balance'), say('used', { percent: percentText(percent) }), [
+        available + ' · ' + source('estimate'), threshold,
+      ], percent, ' acv2-prepaid');
+    }
+    return figure(say('balance'), available, [usd === null ? '' : source('estimate'), threshold], null, ' acv2-prepaid');
   }
 
   // The use of the day: for an API account in dollars, for a subscription in tokens when its limits do not say it
   function todayLine(/** @type {Account} */ { provider, type, today, periods = [], windows = {} }) {
     const isApi = type === 'api';
     if (isApi && tightest(periods)?.period === 'day') return ''; // the figure already says it
+    if (!isApi && Object.values(windows).some((w) => w.usedPercent != null)) return '';
     const silent = Object.values(windows).some((w) => !w.noLimit && w.usedPercent === null);
     if (!today || !(isApi || silent || Providers.byId(provider)?.configDirEnv === null)) return '';
     const amount = isApi ? today.usd : today.tokens.total;
     if (!amount && (!today.complete || today.tokens.total)) return say('today_unknown');
-    if (!amount) return say('today_none');
+    if (!amount) return isApi ? say('today_none') : '';
     const words = isApi ? I18n.formatCost(amount) : t('settings.accounts_v2.tokens', { tokens: I18n.formatTokens(amount) });
     return `${say(today.complete ? 'today' : 'today_at_least', { amount: words })}${isApi && today.estimated ? ` · ${source('estimate')}` : ''}`;
   }
@@ -215,13 +223,24 @@
   // mark: in short, for a row of Distribution, with the account's switching threshold on the bars (#924)
   function figuresOf(/** @type {Account} */ account, /** @type {number | null} */ mark = null) {
     const { type, balance, periods = [], windows = {} } = account;
-    // the app signs in to subscriptions only: an expired API account keeps its figures
+    // An expired API account keeps its figures.
     if (account.state === EXPIRED && type !== 'api') return [`<span class="acv2-line acv2-hint">${say('sign_in')}</span>`];
-    if (type !== 'api') return ['five-hour', 'weekly'].filter((name) => windows[name]).map((name) => windowFigure(name, windows[name], mark));
+    if (type !== 'api') return ['five-hour', 'weekly'].filter((name) => {
+      const w = windows[name];
+      return w && !w.noLimit && (w.usedPercent != null || w.tokens != null || w.end);
+    }).map((name) => windowFigure(name, windows[name], mark));
     if (mark !== null) {
       return [
         ...(balance && (balance.minUsd !== null || balance.usd !== null) ? [balanceFigure({ ...balance, minUsd: null }), `<span class="acv2-line acv2-no-limit">${say(`kind.${kindOf(account)}`)}</span>`] : []),
         periods.length ? shortPeriod(tightest(periods)) : '',
+      ];
+    }
+    if (balance?.usd === null && balance.minUsd != null && !window.SettingsAccountsUsage.isOpen(account.id)) {
+      return [
+        figure(say('balance'), window.SettingsAccountsActions.updateHtml(account), [
+          `<span class="acv2-threshold">${say('minimum')} ${I18n.formatCost(balance.minUsd)}</span>`,
+        ], null, ' acv2-prepaid'),
+        periods.length ? periodFigure(tightest(periods)) : '',
       ];
     }
     return [
@@ -243,7 +262,7 @@
       type === null ? button('confirm-type', 'confirm_type') : '',
       window.SettingsAccountsUsage.toggleHtml(account, usageId),
       end,
-      own === EXPIRED && type !== 'api' ? button('sign-in', 'sign_in_action') : actions.mainHtml(account, nameId),
+      own === EXPIRED && (type !== 'api' || !!Providers.byId(account.provider)?.consoleApi) ? button('sign-in', 'sign_in_action') : actions.mainHtml(account, nameId),
       actions.moreHtml(account),
     ].join('')}</div>`;
   }
@@ -261,10 +280,25 @@
     return { shown, notes };
   }
 
+  function rowStatus(/** @type {Account} */ account) {
+    const { shown, notes } = standingOf(account);
+    if (!!Providers.byId(account.provider)?.consoleApi && account.type === 'api' && account.reasons.includes('unknown-balance')) {
+      const i = notes.indexOf(say('reason.unknown-balance'));
+      if (i >= 0) notes[i] = shown === EXPIRED ? say('balance_update.connect') : say('balance_update.claude');
+    }
+    const billingUrl = Providers.byId(account.provider)?.consoleApi?.billingUrl;
+    const prepaidClaude = billingUrl && account.type === 'api' && account.balance?.minUsd != null;
+    const empty = prepaidClaude && account.balance?.usd === 0;
+    if (empty && shown === EXPIRED) notes.push(say('balance_update.empty'));
+    const billing = prepaidClaude && (empty || account.balance?.usd == null) && shown !== EXPIRED
+      ? `<a data-testid="accounts-v2-claude-billing" href="${html(billingUrl)}" target="_blank" rel="noopener noreferrer">${say(empty ? 'balance_update.empty' : 'balance_update.billing')}</a>` : '';
+    return { shown, notes, billing };
+  }
+
   function rowHtml(/** @type {Account} */ account, /** @type {number} */ n) {
     const { id, name, provider } = account;
-    const { shown, notes } = standingOf(account);
-    const today = todayLine(account);
+    const { shown, notes, billing } = rowStatus(account);
+    const today = account.balance?.minUsd != null && (account.balance.usd === null || (!account.today?.usd && !account.today?.tokens.total && account.today?.complete)) ? '' : todayLine(account);
     const part = (/** @type {string} */ what) => `acv2-${n}-${what}`;
     const exclusive = data.list?.exclusiveUse?.accountId === id ? ' data-exclusive' : ''; // its accent bar (#928)
     return `<li class="acv2-row" tabindex="0" data-testid="accounts-v2-row" data-account-id="${html(id)}" data-state="${html(shown)}"${exclusive}${window.SettingsAccountsUsage.isOpen(id) ? ' data-open' : ''}${window.SettingsAccountsActions.isBusy(id) ? ' aria-busy="true"' : ''} aria-labelledby="${['name', 'kind', 'state', 'use'].map(part).join(' ')}">
@@ -276,7 +310,7 @@
       <div id="${part('state')}" class="acv2-standing">
         <span class="acv2-state" data-state="${html(shown)}" data-testid="accounts-v2-state">${say(`state.${shown}`)}</span>
         ${notes.map((note) => `<span class="acv2-line">${note}</span>`).join('')}
-        ${window.SettingsAccountsActions.checkingHtml(id)}
+        ${billing}${window.SettingsAccountsActions.checkingHtml(id)}
       </div>
       <div class="acv2-end">
         <div id="${part('use')}" class="acv2-use">${figuresOf(account).join('')}${today ? `<span class="acv2-line acv2-today">${today}</span>` : ''}</div>

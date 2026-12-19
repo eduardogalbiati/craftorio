@@ -252,12 +252,13 @@ test('#922 with no limit in both windows the details say so', async () => {
   assert.match(s.text(), /\bno\b[^.]*\blimit/i);
 });
 
-test('#922 a weekly window that was not read keeps the control and reads unknown', async () => {
+test('#922 a missing window leaves only the measured one in details', async () => {
   const s = await expanded(UNREAD);
-  assert.deepEqual([s.options().map((o) => o.value).sort(), s.chosen()], [['five-hour', 'weekly'], ['weekly']]);
-  assert.match(s.said('left'), /unknown|not known/i);
-  assert.equal(s.bars(), 0);
-  assert.doesNotMatch(s.text(), /\bno (weekly |5-hour )?limit\b/i);
+  assert.equal(s.options().length, 0);
+  assert.match(s.said('total'), /45k/);
+  const weekly = await expanded(WEEK, UNREAD);
+  assert.equal(weekly.options().length, 0);
+  assert.match(weekly.said('total'), /1\.2M/);
 });
 
 // ---- Where a figure comes from ------------------------------------------------------------------------------------------------------
@@ -323,7 +324,7 @@ test('#922 the bar of the only model of a window is not painted as a limit that 
 });
 
 test('#922 a window whose start is not known has an unknown total, not zero and not no use', async () => {
-  const s = await expanded(UNREAD);
+  const s = await expanded({ ...UNREAD, usedPercent: 20, leftPercent: 80, source: 'official' });
   assert.match(s.said('total'), /unknown|not known/i);
   assert.doesNotMatch(s.said('total'), /\d/);
   assert.doesNotMatch(s.text(), /\bno use\b|not used/i);

@@ -23,6 +23,7 @@
 //   its sign-in is found.
 // - No message text, e-mail or credential is saved. A damaged state.json throws and is left as it is.
 
+const registry = require('@craftorio/shared/providers');
 const { isDeepStrictEqual } = require('util');
 const {
   isQuotaError,
@@ -33,7 +34,12 @@ const {
 const { DEFAULT_COOLDOWN_MS } = require('../../engine/turn-account');
 const { readSettings } = require('../workspace-files/settings');
 const { callTimes, readWindow } = require('./ledger');
-const { readConfig, readState, writeState } = require('./store');
+const {
+  readConfig,
+  readState,
+  rememberCredit,
+  writeState,
+} = require('./store');
 
 /**
  * @typedef {import('./store').Workspace} Workspace
@@ -171,13 +177,13 @@ async function recordClaudeEvent(ws, { event, now = Date.now(), ...target }) {
  * A Codex plan (`plans.codexAccounts[].plan` of local-usage.js), read at its `updatedAt`: one without it is ignored,
  * as nothing says how old it is. A window missing from a plan whose windows all have a length is a confirmed absence.
  * @param {Workspace} ws
- * @param {Target & { plan: CodexPlan | null }} reading
+ * @param {Target & { plan: CodexPlan | null, partial?: boolean }} reading
  * @returns {Promise<void>}
  */
-async function recordCodexPlan(ws, { plan, ...target }) {
+async function recordCodexPlan(ws, { plan, partial = false, ...target }) {
   const at = Date.parse(plan?.updatedAt ?? '');
   if (!plan || Number.isNaN(at)) return;
-  const complete = plan.windows.length > 0 && plan.windows.every((w) => Number(w.windowMinutes) > 0);
+  const complete = !partial && plan.windows.length > 0 && plan.windows.every((w) => Number(w.windowMinutes) > 0);
   /** @type {Partial<Record<WindowName, Reading>>} */
   const readings = {};
   for (const name of NAMES) {
@@ -228,8 +234,22 @@ async function recordFailure(ws, { type, message, now = Date.now(), ...target })
   const cooldown = Number(readSettings(ws).accountCooldownMinutes) * MINUTE;
   const until = stated ?? now + (cooldown > 0 ? cooldown : DEFAULT_COOLDOWN_MS);
   const [text] = String(message?.message ?? message).split(STDERR_TAIL);
-  return update(ws, target, (account) => {
+  let previousUsd = 0;
+  await update(ws, target, (account) => {
+    previousUsd = 0;
     const changed = withSignIn(account, 'signed-in', now);
+    // An explicit prepaid rejection is operationally zero, not a provider balance reading.
+    const adapter = registry.byType(type);
+    if (adapter?.consoleApi?.creditRejection.test(text)) {
+      const config = readConfig(ws);
+      const id = target.accountId;
+      if (config.limits[id]?.minBalanceUsd != null && config.accounts.some(a => a.id === id && a.type === 'api' && a.provider === adapter.id)
+          && (!account.balance || Date.parse(account.balance.updatedAt) < now)) {
+        if (account.balance?.usd === 0) return changed;
+        previousUsd = account.balance?.usd ?? 0;
+        return { ...changed, balance: { usd: 0, updatedAt: iso(now) } };
+      }
+    }
     const reached = noticeWindow(ws, target.accountId, account, text, stated, now);
     return {
       ...changed,
@@ -237,6 +257,9 @@ async function recordFailure(ws, { type, message, now = Date.now(), ...target })
       ...(reached ? { windows: { ...account.windows, [reached.name]: withReference(ws, target.accountId, reached.name, account.windows?.[reached.name] ?? {}, reached.end) } } : {}),
     };
   });
+  if (previousUsd > 0) {
+    try { await rememberCredit(ws, target.accountId, previousUsd, iso(now)); } catch { /* display only */ }
+  }
 }
 
 /**

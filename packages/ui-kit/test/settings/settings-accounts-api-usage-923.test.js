@@ -614,3 +614,30 @@ test('#923 in Brazilian Portuguese the dialog, an invalid amount and a refusal a
   assert.equal(s.sent().length, 1);
   for (const text of texts) assert.doesNotMatch(text, ENGLISH);
 });
+
+test('a prepaid account missing its balance offers the amount dialog directly on its collapsed row', async () => {
+  const s = await open([prepaid(UNKNOWN_BALANCE)]);
+  assert.deepEqual(s.opened(), []);
+  const action = s.row().querySelector('[data-testid=accounts-v2-balance-update]');
+  assert.ok(action);
+  await s.click(action);
+  assert.equal(s.row().ownerDocument.activeElement.dataset.testid, 'accounts-v2-balance-amount');
+  assert.deepEqual(s.opened(), []);
+});
+
+test('Claude prepaid zero displays insufficient credits and a billing link', async () => {
+  const s = await open([prepaid({ ...PROTECTED, ...balanceOf(0) })]);
+  assert.match(s.row().querySelector('a[href="https://platform.claude.com/spending/billing"]').textContent, /Insufficient credits/);
+  assert.ok(s.row().querySelector('a[href="https://platform.claude.com/spending/billing"]'));
+});
+
+test('prepaid consumption uses the last entered amount, independent of the switching threshold', async () => {
+  for (const [usd, percent] of [[200, 0], [150, 25], [0, 100]]) {
+    const s = await open([prepaid(balanceOf(usd, { initialUsd: 200, minUsd: 1 }))]);
+    assert.doesNotMatch(s.line(), /of \$200\.00/);
+    assert.match(s.row().querySelector('.acv2-prepaid .acv2-figure-head').textContent, new RegExp(percent + '%'));
+    assert.match(s.row().querySelector('.acv2-threshold').textContent, /\$1\.00/);
+    assert.match(s.line(), new RegExp(percent + '%'));
+    assert.equal(s.row().querySelector('.acv2-bar i').getAttribute('style'), 'width:' + percent + '%');
+  }
+});

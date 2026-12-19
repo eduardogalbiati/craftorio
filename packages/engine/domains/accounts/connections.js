@@ -3,7 +3,7 @@
 // docs/agents/engine/providers.md ("Connection types that must not be offered"). One rule for accounts:list, which tells
 // the screen what to offer, for accounts:add, which chooses the account's folder, and for the sign-in terminal, which
 // refuses the rest (service/areas/accounts.js). The reasons:
-//   type-not-proved      the app's check did not prove this type yet: every API account
+//   type-not-proved      the app's check did not prove this type yet: API accounts other than Claude Console
 //   one-account-only     the CLI has no variable for its folder (Grok), so it has one account
 //   one-account-on-macos its sign-in is in the Keychain (Claude on macOS), not in the account's folder: one account there
 // - A CLI that takes one account uses its default folder.
@@ -28,7 +28,7 @@ function oneAccountReason(/** @type {string} */ provider) {
   return process.platform === 'darwin' && registry.resolve(provider)?.macKeychainSignIn ? 'one-account-on-macos' : null;
 }
 
-const isProved = (/** @type {Account['type']} */ type) => type !== 'api';
+const isProved = (/** @type {Account['type']} */ type, /** @type {string} */ provider) => type !== 'api' || !!registry.byId(provider)?.consoleApi;
 
 /**
  * Every CLI's connection types, with why one cannot be added to these accounts.
@@ -37,7 +37,7 @@ const isProved = (/** @type {Account['type']} */ type) => type !== 'api';
  */
 function connectionTypes(accounts) {
   const reasonOf = (/** @type {string} */ provider, /** @type {'subscription' | 'api'} */ type) => {
-    if (!isProved(type)) return 'type-not-proved';
+    if (!isProved(type, provider)) return 'type-not-proved';
     return accounts.some((a) => a.provider === provider) ? oneAccountReason(provider) : null;
   };
   return registry.clis().flatMap((/** @type {{ id: string }} */ { id: provider }) => TYPES.map((type) => {

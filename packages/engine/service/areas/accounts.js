@@ -117,6 +117,7 @@ const {
 } = require('../../domains/accounts/run-choice');
 const {
   readConfig,
+  initialCredit,
   readState,
   STRATEGY_FLAGS,
   THRESHOLD,
@@ -270,7 +271,10 @@ function listedAccount(/** @type {Workspace} */ ws, /** @type {Config} */ config
   const position = config.accounts.indexOf(account);
   const base = { id, name, provider, type, dir, position, ...describeAccount(ws, query), limits, today: usedToday(ws, type, query) };
   if (type === 'api') {
-    const balance = { ...readBalance(ws, query), minUsd: limits.minBalanceUsd ?? null, complete: isBalanceComplete(ws, query) };
+    const saved = readState(ws).accounts[id]?.balance;
+    const balance = { ...readBalance(ws, query, saved), ...(saved ? { initialUsd: initialCredit(ws, id, saved) } : {}), minUsd: limits.minBalanceUsd ?? null, complete: isBalanceComplete(ws, query) };
+    // Claude's billing rejection gives no exact credit value.
+    if (!!registry.byId(account.provider)?.consoleApi && balance.usd === 0) balance.source = 'estimate';
     return { ...base, balance, periods: readCaps(ws, query) };
   }
   const windows = Object.entries(readAccount(ws, query).windows).map(([window, figure]) => [window, listedWindow(ws, id, figure)]);
@@ -283,7 +287,9 @@ module.exports = (/** @type {any} */ ctx) => {
 
   // Whether the account is signed in, checked now. Only the check of a default folder asks the macOS Keychain
   /** @returns {Promise<{ signedIn: boolean, account?: string }>} */
-  const checkSignIn = async (/** @type {Pick<Account, 'provider' | 'dir'>} */ { provider, dir }) => (
+  const checkSignIn = async (/** @type {Pick<Account, 'provider' | 'dir' | 'type'>} */ { provider, dir, type }) => (
+    !!registry.byId(provider)?.consoleApi && type === 'api' && !require('../../engine/simulation').simulationOnly()
+      ? require('../claude-console').consoleStatus(dir ?? cliConfigDirs(ctx.host.cliHome).claude) :
     onDefaultFolder({ provider, dir }) ? { signedIn: await ctx.signedInOnDefault(provider) } : ctx.accountStatus({ provider, dir }));
 
   /**
@@ -336,12 +342,19 @@ module.exports = (/** @type {any} */ ctx) => {
   const waitingRuns = () => inProgress().flatMap((r) => (
     [...r.creditWaits].map(({ agent, provider, reason, nextAttempt }) => ({ runId: r.runId, title: titleOf(r), agent, provider, reason, nextAttempt }))));
 
+  const refreshCodex = require('../license-usage').codexRefresh();
+  const refreshClaude = require('../license-usage').claudeRefresh();
   const listAccounts = () => answering(async () => {
     const ws = enabledWorkspace(ctx);
     const config = readConfig(ws);
     readState(ws); // a damaged one is an error, also with no account to show
     const now = Date.now();
     const accounts = inOrder(config);
+    if (!require('../../engine/simulation').simulationOnly()) {
+      const defaults = cliConfigDirs(ctx.host.cliHome);
+      void refreshCodex(ws, accounts, defaults.codex, changed);
+      void refreshClaude(ws, accounts, defaults.claude, changed);
+    }
     const { strategy, strategyInForce, threshold, reserve, policy } = config;
     const exclusiveUse = exclusiveUseAt(config, now);
     return {
@@ -446,10 +459,10 @@ module.exports = (/** @type {any} */ ctx) => {
 
   const resumeAccount = (/** @type {OnAccount} */ { revision, accountId }) => answering(async () => {
     const ws = enabledWorkspace(ctx);
-    const { provider, dir, paused } = accountIn(configAt(ws, revision), accountId);
+    const { provider, dir, paused, type } = accountIn(configAt(ws, revision), accountId);
     if (!paused) return { ok: true, revision };
     // nothing records a sign-in as it changes: the saved one may be old
-    const status = await checkSignIn({ provider, dir });
+    const status = await checkSignIn({ provider, dir, type });
     await recordSignIn(ws, { accountId, status });
     const config = configAt(ws, revision); // the probe takes a while
     const blockers = describeAccount(ws, { accountId }).reasons.filter((r) => !RESUMES_WITH.has(r));
@@ -473,17 +486,17 @@ module.exports = (/** @type {any} */ ctx) => {
    * The account a sign-in terminal opens on (areas/terminals.js), or a client error that says why not. The connection
    * types refused are the ones the list does not offer (domains/accounts/connections.js).
    * @param {string} accountId
-   * @returns {{ provider: string, dir: string | null, onClose: () => void }} onClose: to call once the terminal closed
+   * @returns {{ provider: string, type: Account['type'], dir: string | null, onClose: () => void }} onClose: to call once the terminal closed
    */
   function accountToSignIn(accountId) {
     const ws = enabledWorkspace(ctx); // kept: the owner may open another one before the terminal closes
     const account = accountIn(readConfig(ws), accountId);
     const { provider, type, dir = null } = account;
-    if (!isProved(type)) throw clientError('The app cannot sign in to an API account: this connection type is not proved yet.');
+    if (!isProved(type, provider)) throw clientError('The app cannot sign in to an API account: this connection type is not proved yet.');
     if (oneAccountReason(provider) === 'one-account-on-macos' && !onDefaultFolder(account)) {
       throw clientError(`On macOS the app can sign in to one ${registry.byId(provider)?.label} account only, the one on the CLI's default folder: its sign-in is kept in the Keychain, not in the account's folder.`);
     }
-    return { provider, dir, onClose: () => { signInClosed(ws, account); } };
+    return { provider, type, dir, onClose: () => { signInClosed(ws, account); } };
   }
 
   const updateAccountBalance = (/** @type {OnAccount & { usd: number }} */ { revision, accountId, usd }) => answering(async () => {
@@ -572,8 +585,8 @@ module.exports = (/** @type {any} */ ctx) => {
 
   const exclusiveUseOptions = (/** @type {{ accountId: string }} */ { accountId }) => answering(async () => {
     const ws = enabledWorkspace(ctx);
-    const { provider, dir } = accountIn(readConfig(ws), accountId);
-    const status = await checkSignIn({ provider, dir });
+    const { provider, dir, type } = accountIn(readConfig(ws), accountId);
+    const status = await checkSignIn({ provider, dir, type });
     const waiting = await waitingFor(provider);
     const config = readConfig(ws); // the probe takes a while
     const account = accountIn(config, accountId);
@@ -584,8 +597,8 @@ module.exports = (/** @type {any} */ ctx) => {
 
   const startExclusiveUse = (/** @type {OnAccount & { duration?: DurationId, confirmCharges?: boolean }} */ { revision, accountId, duration = 'five-hours', confirmCharges }) => answering(async () => {
     const ws = enabledWorkspace(ctx);
-    const { provider, dir } = accountIn(configAt(ws, revision), accountId);
-    const status = await checkSignIn({ provider, dir });
+    const { provider, dir, type } = accountIn(configAt(ws, revision), accountId);
+    const status = await checkSignIn({ provider, dir, type });
     await recordSignIn(ws, { accountId, status });
     const waiting = await waitingFor(provider); // before the write: an error here must not hide a saved start
     // the probe takes a while: the flag and the configuration may have changed

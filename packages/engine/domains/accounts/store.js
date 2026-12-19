@@ -217,12 +217,34 @@ async function writeState(ws, patch, { revision }) {
   return /** @type {State} */ (await writeStored(ws, STATE, patch, revision));
 }
 
+// Display only. Keep state.json readable by older engines and never change spending limits.
+const REFERENCES = {
+  name: 'balance-references.json',
+  defaults: { accounts: {} },
+  properties: { accounts: { type: 'object', additionalProperties: only({ usd: USD, updatedAt: UTC_TIME }, ['usd', 'updatedAt']) } },
+};
+
+function initialCredit(ws, id, balance) {
+  if (balance.usd !== 0) return balance.usd;
+  try {
+    const reference = readStored(ws, REFERENCES).accounts[id];
+    return reference?.updatedAt === balance.updatedAt ? reference.usd : 0;
+  } catch { return 0; } // A damaged display reference must not block the account list.
+}
+
+async function rememberCredit(ws, id, usd, updatedAt) {
+  const { accounts, revision } = readStored(ws, REFERENCES);
+  await writeStored(ws, REFERENCES, { accounts: { ...accounts, [id]: { usd, updatedAt } } }, revision);
+}
+
 module.exports = {
   ACCOUNT_TYPE,
+  initialCredit,
   oneOf,
   POLICY,
   readConfig,
   readState,
+  rememberCredit,
   STRATEGY,
   STRATEGY_FLAGS,
   THRESHOLD,
