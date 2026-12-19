@@ -208,6 +208,7 @@ Feature: Agents and accounts, every account of every provider in one list
     # a change made with the flag on: it must still be there once the flag is turned off and on again
     When I press "Pause" on the row of the account "Codex home"
     Then Agents and accounts says "1 of 2 available"
+    And I note the saved distribution of the accounts
     When I open the "Advanced" settings tab
     And I turn off the experimental feature "Accounts v2"
     Then the experimental feature "Accounts v2" is off, and can be changed
@@ -222,7 +223,22 @@ Feature: Agents and accounts, every account of every provider in one list
       | account    | state     |
       | Work       | Connected |
       | Codex home | Paused    |
+    And the saved distribution of the accounts is the one I noted
     When I open the "Advanced" settings tab
     And another window starts the exclusive use of "Work" until it is turned off, and this window is not told
     And I turn off the experimental feature "Accounts v2"
     Then the experimental feature "Accounts v2" is on, the change refused because an account is in exclusive use
+
+  # #931: the first time: the workspace has only the accounts of Agents & CLIs (never imported), and turning Accounts v2
+  # on in Advanced imports them, with no restart. Their state depends on the check of each folder: only the names are read.
+  @issue-931
+  Scenario: The owner turns Accounts v2 on for the first time and finds the accounts of Agents & CLIs imported
+    Given the app is open
+    And the workspace has the "claude" account "Claude A"
+    When I open "Settings" in the sidebar
+    And I open the "Advanced" settings tab
+    And I turn on the experimental feature "Accounts v2"
+    And I open the "Agents and accounts" settings tab
+    Then the accounts list reads, top to bottom:
+      | account  |
+      | Claude A |

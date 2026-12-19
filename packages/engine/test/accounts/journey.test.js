@@ -2,6 +2,7 @@
 // (a) A run with two Claude subscriptions (and a prepaid and a postpaid API account the policy leaves out) switches
 //     account when the mock plays the first one's usage limit, waits while exclusive use holds its next agent back (on
 //     the fake clock), goes on when it ends, and the saved strategy of accounts/config.json chooses again.
+// (a') Out of credits on the first account (the mock's credits_out per account): the run switches the same way.
 // (b) With the app closed, exclusive use ends on the fake clock while nothing runs: the next start chooses with the
 //     saved rules.
 // (c) Two runs in separate processes, each with two calls at once: every call is recorded once in the ledger, and no
@@ -246,6 +247,32 @@ describe('#930 the journey of a simulated run with Accounts v2 on', () => {
   });
 });
 
+// ---- (a') Out of credits on one account: the run switches, as at a usage limit ---------------------------------------
+
+describe('#930 a run whose first account is out of credits', () => {
+  /** @type {any} */
+  const seen = {};
+  /** @type {any} */
+  let s;
+
+  before(async () => {
+    s = await workspace('journey-credits-930-', [SUB_A, SUB_B]);
+    const run = start(s, workflow('journey-credits-930', [turn('work')]), { mockSequences: { credits_out: ['claude@Sub A'] } });
+    seen.result = await run.ends();
+    seen.switches = run.of('agent.account_switch');
+    seen.work = run.sessionsOf('work');
+  });
+
+  after(() => { s?.remove(); });
+
+  test('#930 out of credits on the first subscription the run switches to the second one and ends with success', () => {
+    assert.equal(seen.result.status, 'success', seen.result.error);
+    // the switch says the provider's message (#912)
+    assert.deepEqual(seen.switches.map((e) => [e.step_id, e.from_id, e.to_id, /credit balance is too low/i.test(e.reason)]), [['work', 'sub-a', 'sub-b', true]]);
+    assert.deepEqual(seen.work.map((x) => x.account_id), ['sub-b']);
+  });
+});
+
 // ---- (b) The app closed: exclusive use ends on the clock, the next start chooses with the saved rules ----------------
 
 describe('#930 exclusive use that ends while the app is closed', () => {
@@ -297,8 +324,8 @@ describe('#930 exclusive use that ends while the app is closed', () => {
 // ---- (c) Two processes, two calls at once each -----------------------------------------------------------------------
 
 // a process of fixtures/accounts-journey-run.js: ready, then go() → its run's result
-function runProcess(s) {
-  const child = spawn(process.execPath, [path.join(__dirname, '..', 'fixtures', 'accounts-journey-run.js'), s.ws.root], {
+function runProcess(s, at) {
+  const child = spawn(process.execPath, [path.join(__dirname, '..', 'fixtures', 'accounts-journey-run.js'), s.ws.root, String(at)], {
     env: { ...process.env, CRAFTORIO_LOCKS_DIR: path.join(s.root, 'locks') }, stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true,
   });
   let errors = '';
@@ -326,14 +353,22 @@ describe('#930 two runs in separate processes, two calls at once each', () => {
   let processes = [];
 
   before(async () => {
-    // sub-a: blocked by its provider for an hour; pre: at its protected minimum; post: past its daily cap; sub-b: room
-    s = await workspace('journey-processes-930-', [SUB_A, PREPAID, POSTPAID, SUB_B], {
-      config: { policy: 'subscriptions-and-api', limits: { pre: { minBalanceUsd: 5 }, post: { dailyUsd: 5 } } },
-      state: { 'sub-a': { blockedUntil: iso(Date.now() + HOUR) } },
-    });
-    await updateBalance(s.ws, { accountId: 'pre', usd: 3, now: Date.now() });
-    await recordCall(s.ws, { id: 'real-930', time: iso(Date.now()), accountId: 'post', model: HAIKU, tokens: null, usd: 10, runId: null });
-    processes = [runProcess(s), runProcess(s)];
+    // one instant for the preparation and both processes, at noon UTC of today: a UTC midnight between the spending
+    // recorded here and the processes' choice would renew post's daily cap
+    const at = Math.floor(Date.now() / (24 * HOUR)) * 24 * HOUR + 12 * HOUR;
+    mock.timers.enable({ apis: ['Date'], now: at });
+    try {
+      // sub-a: blocked by its provider for an hour; pre: at its protected minimum; post: past its daily cap; sub-b: room
+      s = await workspace('journey-processes-930-', [SUB_A, PREPAID, POSTPAID, SUB_B], {
+        config: { policy: 'subscriptions-and-api', limits: { pre: { minBalanceUsd: 5 }, post: { dailyUsd: 5 } } },
+        state: { 'sub-a': { blockedUntil: iso(Date.now() + HOUR) } },
+      });
+      await updateBalance(s.ws, { accountId: 'pre', usd: 3, now: Date.now() });
+      await recordCall(s.ws, { id: 'real-930', time: iso(Date.now()), accountId: 'post', model: HAIKU, tokens: null, usd: 10, runId: null });
+    } finally {
+      mock.timers.reset();
+    }
+    processes = [runProcess(s, at), runProcess(s, at)];
     for (const p of processes) assert.equal(await p.next(), 'ready');
     seen.results = await Promise.all(processes.map((p) => p.go()));
     seen.lines = s.lines();

@@ -152,6 +152,16 @@ test('#931 during exclusive use the Accounts v2 switch is disabled with the reas
   assert.match(words(reason), /exclusive/i);
 });
 
+test('#931 exclusive use that ends with Advanced open makes Accounts v2 changeable again, its reason gone', async () => {
+  const s = await open({ saved: { accountsV2: true }, exclusive: { accountId: 'a', since: '2030-01-10T15:00:00.000Z', until: '2030-01-10T20:00:00.000Z' } });
+  const before = [s.switch('accounts-v2').disabled, !!s.reason('accounts-v2')];
+  // the service ends it (its end time came) and tells every window
+  s.engine.exclusive = null;
+  for (const fn of s.page.handlers.onAccountsChanged || []) fn({});
+  await settle();
+  assert.deepEqual([before, s.switch('accounts-v2').checked, s.switch('accounts-v2').disabled, !!s.reason('accounts-v2')], [[true, true], true, false, false]);
+});
+
 // ---- saving --------------------------------------------------------------------------------------------------------
 
 test('#931 while saving the switch is busy and a second press sends no second settings:set', async () => {
@@ -174,6 +184,56 @@ test('#931 a refused save puts Accounts v2 back on and shows the service\'s mess
   const error = s.part('settings-experimental-error');
   assert.deepEqual([s.sent(), s.switch('accounts-v2').checked, s.group().contains(error)], [[{ accountsV2: false }], true, true]);
   assert.match(words(error), /cannot be turned off during exclusive use/);
+});
+
+// settings:set answered by hand: each call waits until the test answers it with the saved settings of that moment
+function heldSaves(s) {
+  const { deferred } = harness();
+  /** @type {{ patch: any, done: any }[]} */
+  const calls = [];
+  s.engine.answer = (patch) => { const done = deferred(); calls.push({ patch, done }); return done.promise; };
+  return {
+    calls,
+    // saves the call's patch and answers it; tell: settings:changed to the windows too
+    answer(i, { tell = true } = {}) {
+      Object.assign(s.engine.saved, calls[i].patch);
+      const now = structuredClone(s.engine.saved);
+      if (tell) for (const fn of s.page.handlers.onSettingsChanged || []) fn(structuredClone(now));
+      calls[i].done.resolve(now);
+      return now;
+    },
+  };
+}
+
+test('#931 a late answer of a save never puts back what a newer settings:changed from another window said', async () => {
+  const s = await open({ saved: { accountsV2: true } });
+  const held = heldSaves(s);
+  await s.press('alternating');
+  // the service saved Alternating, then another window turned Smart on and every window was told; the answer of the
+  // first save, sent before that change, arrives last
+  Object.assign(s.engine.saved, held.calls[0].patch);
+  const stale = structuredClone(s.engine.saved);
+  await s.engine.elsewhere({ accountsSmart: true });
+  held.calls[0].done.resolve(stale);
+  await settle();
+  assert.deepEqual(s.states(), [[true, false], [true, false], [true, false]]);
+});
+
+test('#931 pressing another switch during a save leaves every switch on its saved value', async () => {
+  const s = await open({ saved: { accountsV2: true } });
+  const held = heldSaves(s);
+  await s.press('alternating');
+  // Smart pressed while Alternating is still saving: the page may save it at once, after, or refuse the press, but it
+  // never sends a flag that was not pressed, and in the end each switch shows what settings.json holds
+  if (!s.switch('smart').disabled) await s.press('smart');
+  // a save the page sends after an answer is answered in turn too
+  for (let i = 0; i < held.calls.length; i += 1) { held.answer(i); await settle(); }
+  const pressed = new Set(['accountsAlternating', 'accountsSmart']);
+  assert.deepEqual(s.sent().flatMap((p) => Object.keys(p)).filter((k) => !pressed.has(k)), [], 'no other flag is sent');
+  assert.deepEqual(s.sent().filter((p) => 'accountsAlternating' in p), [{ accountsAlternating: true }]);
+  const saved = s.engine.saved;
+  assert.deepEqual(s.states().map(([checked]) => checked), [saved.accountsV2 === true, saved.accountsAlternating === true, saved.accountsSmart === true]);
+  assert.deepEqual(IDS.map((id) => busy(s.switch(id))), [false, false, false]);
 });
 
 // ---- other windows and the note ----------------------------------------------------------------------------------

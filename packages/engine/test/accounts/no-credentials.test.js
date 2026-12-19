@@ -6,8 +6,10 @@
 // - the account setup: a key field offered to config.json, state.json and the accounts:add channel, which refuse it or
 //   drop it.
 // Then the journey: a run started through the service on the fake CLI of fixtures/fake-claude-account.js (no model is
-// called), whose first account answers with its usage limit, so the run switches to the second one. Then the
-// workspace (accounts/, runs/ with each run's events and session logs, settings.json, ...) is scanned file by file.
+// called), whose first account answers with its usage limit, so the run switches to the second one; then exclusive use
+// of the second account, which reaches its limit too, so a second run waits for an account (stopped while it waits).
+// Then the workspace (accounts/, runs/ with each run's events and session logs, settings.json, ...) is scanned file by
+// file, and so is what the app gave the CLI (the fake's calls.jsonl, outside the workspace).
 // Seams: the service's channels (settings:set, accounts:add, run:start, run events), the exported store functions.
 // Mocks only at the boundaries: the CLI (a fake on node), the machine's Keychain and CLI lookup, as in service.test.js.
 const { after, before, describe, test } = require('node:test');
@@ -26,6 +28,7 @@ childProcess.execFileSync = /** @type {any} */ ((file, ...rest) => {
 const providers = require('../../engine/providers');
 providers.resolveCommandAsync = async () => null; // no CLI is installed
 
+const { startExclusiveUse } = require('../../domains/accounts/exclusive');
 const { readConfig, readState, writeConfig, writeState } = require('../../domains/accounts/store');
 const { allowRealRuns, makeService } = require('../service/helpers');
 
@@ -71,8 +74,12 @@ describe('#930 no credential is kept after a journey of Accounts v2', () => {
   const seen = {};
   /** @type {(() => any)[]} */
   const cleanups = [];
-  // makeService and allowRealRuns register their cleanup on a test context: here, on the file's `after`
-  const shim = /** @type {any} */ ({ after: (fn) => { cleanups.push(fn); } });
+  /** @type {(() => any)[]} */
+  const serviceHooks = [];
+  // makeService and allowRealRuns register their cleanup on a test context: here, on the file's `after`. They run in the
+  // order they were registered, as node:test runs t.after hooks (makeService stops the runs and shuts the service down
+  // before it removes the workspace: an open SQLite index holds the folder on Windows), then the file's own cleanups
+  const shim = /** @type {any} */ ({ after: (fn) => { serviceHooks.push(fn); } });
 
   before(async () => {
     const home = fs.mkdtempSync(path.join(os.tmpdir(), 'no-credentials-930-home-'));
@@ -124,12 +131,30 @@ describe('#930 no credential is kept after a journey of Accounts v2', () => {
     await api['run:start']({ file: 'no-credentials-930.yaml', inputs: {}, mock: false });
     await waitFor(() => events.some((e) => e.type === 'workflow.finished'), 'the end of the run');
     await waitFor(() => api['runs:active']().length === 0, 'the service to be idle');
-    seen.events = events;
+    seen.events = [...events];
     seen.calls = fs.existsSync(path.join(home, 'calls.jsonl')) ? fs.readFileSync(path.join(home, 'calls.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l)) : [];
+
+    // the rest of the journey: exclusive use of the second account, which then reaches its limit too, so the next run
+    // waits for an account (its wait is written to the run folder); the run is stopped while it waits
+    const started = await startExclusiveUse(ws, { accountId: 'sub-b', duration: 'five-hours', revision: readConfig(ws).revision, now: Date.now() });
+    seen.exclusiveUse = started.exclusiveUse;
+    fs.writeFileSync(path.join(profile('sub-b'), 'limit'), `Claude AI usage limit reached|${Math.floor((Date.now() + 3 * HOUR) / 1000)}`);
+    events.length = 0;
+    await api['run:start']({ file: 'no-credentials-930.yaml', inputs: {}, mock: false });
+    await waitFor(() => events.some((e) => e.type === 'run.waiting_credits' || e.type === 'workflow.finished'), 'the wait of the second run');
+    for (const r of api['runs:active']()) api['run:stop']({ runId: r.runId });
+    await waitFor(() => api['runs:active']().length === 0, 'the service to be idle');
+    seen.waitEvents = [...events];
   }, { timeout: 120000 });
 
+  // every hook runs, also after one fails; the first failure is thrown at the end
   after(async () => {
-    for (const fn of cleanups.reverse()) await fn();
+    /** @type {unknown[]} */
+    const errors = [];
+    for (const fn of [...serviceHooks, ...cleanups.reverse()]) {
+      try { await fn(); } catch (e) { errors.push(e); }
+    }
+    if (errors.length) throw errors[0];
   });
 
   test('#930 the journey happened: the run switched account on the fake CLI and ended with success', () => {
@@ -137,6 +162,19 @@ describe('#930 no credential is kept after a journey of Accounts v2', () => {
     assert.equal(finished?.status, 'success', finished?.error);
     assert.deepEqual(seen.events.filter((e) => e.type === 'agent.account_switch').map((e) => [e.from_id, e.to_id]), [['sub-a', 'sub-b']]);
     assert.deepEqual(seen.calls.map((c) => path.basename(c.configDir)), ['sub-a', 'sub-b']);
+  });
+
+  test('#930 the journey went on: exclusive use of the second account, then a run that waited for an account', () => {
+    assert.equal(seen.exclusiveUse?.accountId, 'sub-b');
+    const waits = seen.waitEvents.filter((e) => e.type === 'run.waiting_credits');
+    assert.equal(waits.length > 0, true, JSON.stringify(seen.waitEvents.filter((e) => e.type === 'workflow.finished')));
+    assert.equal(waits[0].exclusive_use, 'sub-b');
+  });
+
+  test('#930 what the app gave the CLI (its prompt, arguments and account folder, recorded outside the workspace) never holds the key', () => {
+    const calls = path.join(seen.home, 'calls.jsonl');
+    assert.equal(fs.readFileSync(calls, 'utf8').trim().split('\n').length > 2, true, 'both runs called the CLI');
+    assert.equal(fs.readFileSync(calls).includes(KEY), false);
   });
 
   test('#930 the scan finds the key where it was given on purpose: the accounts\' own folders, outside the workspace', () => {
@@ -152,7 +190,7 @@ describe('#930 no credential is kept after a journey of Accounts v2', () => {
   });
 
   test('#930 no run event a window got holds the key', () => {
-    assert.equal(JSON.stringify(seen.events).includes(KEY), false);
+    assert.equal(JSON.stringify([...seen.events, ...seen.waitEvents]).includes(KEY), false);
   });
 
   test('#930 config.json and state.json refuse a key field, and their refusal never repeats the key', () => {

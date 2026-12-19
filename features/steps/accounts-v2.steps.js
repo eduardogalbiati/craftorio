@@ -73,7 +73,7 @@ const {
 const LOAD_TIMEOUT = 30000;
 const HOUR = 3600e3;
 const engine = (m) => require(path.join(__dirname, '..', '..', 'packages', 'engine', m));
-const { visibleTestId, accountId, accountRow: rowOf } = require('../support/accounts');
+const { visibleTestId, accountId, accountRow: rowOf, savedConfig } = require('../support/accounts');
 const configFile = (e2e) => path.join(e2e.scratch, 'workspace', 'accounts', 'config.json');
 // where the service puts the folder of an account it adds: under the app's home, which is in the scratch folder
 const profileFolder = (e2e, name) => path.join(e2e.scratch, 'home', '.craftorio', 'accounts', accountId(name));
@@ -202,11 +202,30 @@ Then('Agents and accounts has the tabs {string}, with {string} open', async ({ e
   await expect.poll(shown, { timeout: LOAD_TIMEOUT }).toEqual(names.split(',').map((name) => name.trim()));
 });
 
+// a table with no `state` column checks the names only (#931: accounts just imported, whose state the check of each
+// folder decides)
 Then('the accounts list reads, top to bottom:', async ({ e2e }, table) => {
   const rows = visibleTestId(e2e.window, 'accounts-v2-row');
   const expected = table.hashes();
   await expect(rows.getByTestId('accounts-v2-name')).toHaveText(expected.map((r) => r.account), { timeout: LOAD_TIMEOUT });
-  await expect(rows.getByTestId('accounts-v2-state')).toHaveText(expected.map((r) => r.state));
+  if (expected.length && 'state' in expected[0]) await expect(rows.getByTestId('accounts-v2-state')).toHaveText(expected.map((r) => r.state));
+});
+
+// The distribution saved in accounts/config.json (#931): noted once, then compared, e.g. after Accounts v2 was turned
+// off and on again
+const DISTRIBUTION = ['order', 'strategy', 'policy', 'threshold', 'reserve', 'limits'];
+const distributionOf = (e2e) => {
+  const saved = savedConfig(e2e);
+  return JSON.stringify(Object.fromEntries(DISTRIBUTION.map((key) => [key, saved[key] ?? null])));
+};
+Then(/^(?:I (note) the saved distribution of the accounts|the saved distribution of the accounts is the one I noted)$/, async ({ e2e }, note) => {
+  if (note) {
+    await expect.poll(() => savedConfig(e2e).order?.length ?? 0, { timeout: LOAD_TIMEOUT, message: 'accounts/config.json has an order' }).toBeGreaterThan(0);
+    e2e.notedDistribution = distributionOf(e2e);
+    return;
+  }
+  expect(e2e.notedDistribution, 'a distribution was noted before').toBeTruthy();
+  await expect.poll(() => distributionOf(e2e), { timeout: LOAD_TIMEOUT }).toBe(e2e.notedDistribution);
 });
 
 When('the service pauses the account {string}', async ({ e2e }, name) => {
