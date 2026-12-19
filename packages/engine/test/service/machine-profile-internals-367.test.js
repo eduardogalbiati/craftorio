@@ -104,6 +104,20 @@ test('#1033 an event of the memory guard reaches the suggestion as the engine em
   assert.deepEqual(api['settings:machineProfile']().suggestion?.runs, [runId, 'run-a'].sort());
 });
 
+test('#1033 simultaneous history imports share a scan and keep the last partial batch', async (t) => {
+  const { service, api } = makeService(t);
+  api['settings:set'](GUARD_ON);
+  const runs = service.workspace().runs;
+  const store = require('../../domains/workspace/store').storeFor(runs);
+  const insert = t.mock.method(store, 'putGuardEvent');
+  const events = Array.from({ length: 65 }, (_, i) => ({ type: 'memory.hold', ts: ago(i % 3) }));
+  writeLog(service, 'run-a', events.slice(0, 64));
+  writeLog(service, 'run-b', events.slice(64));
+  assert.deepEqual(await Promise.all([importGuardEvents(runs), importGuardEvents(runs)]), [true, true]);
+  assert.equal(insert.mock.callCount(), 65);
+  assert.deepEqual(api['settings:machineProfile']().suggestion.runs, ['run-a', 'run-b']);
+});
+
 test('#1033 a deleted run no longer counts', (t) => {
   const { service, api } = makeService(t);
   api['settings:set'](GUARD_ON);
