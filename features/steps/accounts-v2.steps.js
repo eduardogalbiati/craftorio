@@ -41,6 +41,16 @@
 //   the Oracle               opened by the sidebar (fronts/ai/features/steps/oracle.steps.js), beside the page, which narrows
 // and (NEW: added by #927), the situations "... signed in on its own folder ...": the folder holds a made-up sign-in file,
 // as the start of exclusive use checks the folder's sign-in now (features/steps/exclusive-use.steps.js).
+// and (NEW: added by #931), Settings › Advanced (data-spage="advanced"), its group of experimental features:
+//   settings-experimental            the group, titled "Experimental features"; it holds, in this order, the switches
+//   settings-experimental-<id>       the switch's input (checkbox or role switch) of accounts-v2, alternating and smart, its
+//                                    accessible name the feature's ("Accounts v2", "Alternating", "Smart"); all off by default,
+//                                    each saved at once through settings:set (accountsV2, accountsAlternating, accountsSmart)
+//   settings-experimental-beta       the Beta badge, inside the label of its switch (the label holding the input, or for= it)
+//   settings-experimental-reason-<id>  shown while the switch is disabled: why ("Accounts v2" for the two that need it,
+//                                    "exclusive use" for Accounts v2 while an account is in exclusive use)
+//   settings-experimental-error      what the service answered when it refused a change (turned off during exclusive use)
+//   settings-experimental-note       runs in progress keep the value they started with
 // and of the dock: region "Terminals", its tabs (role tab) with their Close button, term-pane and xterm's
 // textbox "Terminal input" (all existing).
 //
@@ -140,8 +150,10 @@ function seedOf(rows, now, folderOf) {
   return seed;
 }
 
-// The two other strategies have flags of their own (#925), off unless the phrase names them
-Given(/^the app is open with Accounts v2(, Alternating and Smart)? on and these accounts, the last one first in priority:$/, async ({ e2e }, strategies, table) => {
+// The two other strategies have flags of their own (#925), off unless the phrase names them. "off" (#931): the accounts
+// are saved as a period with the flag on left them, and settings.json is not written, so every flag is at its default
+// (off): the owner turns it on in Settings › Advanced
+Given(/^the app is open with Accounts v2( off|(?:, Alternating and Smart)? on) and these accounts, the last one first in priority:$/, async ({ e2e }, flags, table) => {
   await e2e.open();
   const workspace = engine('domains/workspace/workspace');
   const { writeConfig, writeState } = engine('domains/accounts/store');
@@ -162,7 +174,7 @@ Given(/^the app is open with Accounts v2(, Alternating and Smart)? on and these 
   await writeConfig(ws, { accounts, limits, order, importedAt: new Date(now).toISOString() }, { revision: 0 });
   await writeState(ws, { accounts: state }, { revision: 0 });
   for (const call of calls) await recordCall(ws, call);
-  workspace.writeSettings(ws, { accountsV2: true, ...(strategies && { accountsAlternating: true, accountsSmart: true }) });
+  if (flags !== ' off') workspace.writeSettings(ws, { accountsV2: true, ...(flags.startsWith(',') && { accountsAlternating: true, accountsSmart: true }) });
   await e2e.window.reload();
   await e2e.window.waitForLoadState('domcontentloaded');
 });
@@ -502,4 +514,91 @@ Then('the removal of {string} is refused because of the run, and the saved accou
   const notice = panel.getByRole('alert').or(panel.getByRole('status')).filter({ visible: true }).filter({ hasText: new RegExp(`\\b${name}\\b`) });
   await expect(notice.first()).toContainText(/\brun\b/i, { timeout: LOAD_TIMEOUT });
   expect(fs.readFileSync(configFile(e2e), 'utf8')).toBe(e2e.savedAccounts);
+});
+
+// ---- #931: the experimental features of Settings › Advanced ---------------------------------------------------------
+
+// Each switch, by the name the owner reads: its test id and the setting of settings.json it saves
+const EXPERIMENTAL = {
+  'Accounts v2': { id: 'accounts-v2', key: 'accountsV2' },
+  Alternating: { id: 'alternating', key: 'accountsAlternating' },
+  Smart: { id: 'smart', key: 'accountsSmart' },
+};
+const featureOf = (name) => {
+  if (!EXPERIMENTAL[name]) throw new Error(`no experimental feature "${name}" (known: ${Object.keys(EXPERIMENTAL).join(', ')})`);
+  return EXPERIMENTAL[name];
+};
+const advancedPage = (page) => page.locator('[data-spage="advanced"]').filter({ visible: true });
+const experimentalGroup = (page) => advancedPage(page).getByTestId('settings-experimental');
+const switchOf = (page, name) => experimentalGroup(page).getByTestId(`settings-experimental-${featureOf(name).id}`);
+const reasonOf = (page, name) => experimentalGroup(page).getByTestId(`settings-experimental-reason-${featureOf(name).id}`);
+const listOf = (names) => names.split(',').map((name) => name.trim());
+// the saved value: a setting never written (or no settings.json yet) is off. The file is replaced while it is saved: an
+// unreadable moment gives null, and a poll asks again
+const savedFlag = (e2e, name) => {
+  const file = path.join(e2e.scratch, 'workspace', 'settings.json');
+  if (!fs.existsSync(file)) return false;
+  try { return JSON.parse(fs.readFileSync(file, 'utf8'))[featureOf(name).key] === true; } catch { return null; }
+};
+
+Then('the experimental features of Advanced are {string}, all off, with a Beta badge on {string} and a note that runs in progress keep the value they started with', async ({ e2e }, names, beta) => {
+  const page = e2e.window;
+  const group = experimentalGroup(page);
+  await expect(group).toBeVisible({ timeout: LOAD_TIMEOUT });
+  await expect(group).toContainText('Experimental features');
+  const expected = listOf(names);
+  const ids = expected.map((name) => `settings-experimental-${featureOf(name).id}`);
+  const inOrder = await group.locator(Object.values(EXPERIMENTAL).map(({ id }) => `[data-testid="settings-experimental-${id}"]`).join(', '))
+    .evaluateAll((els) => els.map((el) => el.dataset.testid));
+  expect(inOrder, 'the switches, top to bottom').toEqual(ids);
+  for (const name of expected) {
+    await expect.soft(switchOf(page, name)).toHaveAccessibleName(new RegExp(`\\b${name}\\b`));
+    await expect.soft(switchOf(page, name)).not.toBeChecked();
+    await expect.poll(() => savedFlag(e2e, name), { message: `${name} is off in settings.json` }).toBe(false);
+  }
+  const badged = listOf(beta);
+  await expect.soft(group.getByTestId('settings-experimental-beta').filter({ visible: true })).toHaveCount(badged.length);
+  for (const name of expected) {
+    const hasBadge = await switchOf(page, name).evaluate((el) => {
+      const label = el.closest('label') || (el.id && document.querySelector(`label[for="${el.id}"]`));
+      return !!label && !!label.querySelector('[data-testid="settings-experimental-beta"]');
+    });
+    expect.soft(hasBadge, `${name} ${badged.includes(name) ? 'has' : 'has no'} Beta badge`).toBe(badged.includes(name));
+  }
+  const note = advancedPage(page).getByTestId('settings-experimental-note');
+  await expect.soft(note).toContainText(/in progress/i);
+  await expect.soft(note).toContainText(/start/i);
+});
+
+// Turned as the owner does, by the switch's label (the kit's switch may hide the input itself). It is first in the
+// other position, so the step really turns it
+When(/^I turn (on|off) the experimental feature "([^"]+)"$/, async ({ e2e }, to, name) => {
+  const page = e2e.window;
+  const input = switchOf(page, name);
+  if (to === 'on') await expect(input).not.toBeChecked({ timeout: LOAD_TIMEOUT });
+  else await expect(input).toBeChecked({ timeout: LOAD_TIMEOUT });
+  await expect(input).toBeEnabled();
+  await page.locator('label').filter({ has: input }).or(input).first().click();
+});
+
+// The switch on screen and the value saved in settings.json. Changeable: enabled, with no reason shown. Disabled: the
+// reason says why. Refused: the switch went back on and the service's refusal is shown
+Then(/^the experimental feature "([^"]+)" is (on|off), (and can be changed|disabled, saying it needs Accounts v2|disabled, saying an account is in exclusive use|the change refused because an account is in exclusive use)$/, async ({ e2e }, name, state, how) => {
+  const page = e2e.window;
+  const input = switchOf(page, name);
+  const on = state === 'on';
+  if (on) await expect(input).toBeChecked({ timeout: LOAD_TIMEOUT });
+  else await expect(input).not.toBeChecked({ timeout: LOAD_TIMEOUT });
+  await expect.poll(() => savedFlag(e2e, name), { timeout: LOAD_TIMEOUT, message: `${name} is ${state} in settings.json` }).toBe(on);
+  if (how === 'and can be changed') {
+    await expect.soft(input).toBeEnabled();
+    await expect.soft(reasonOf(page, name)).toBeHidden();
+    return;
+  }
+  if (how.startsWith('the change refused')) {
+    await expect.soft(experimentalGroup(page).getByTestId('settings-experimental-error')).toContainText(/exclusive use/i, { timeout: LOAD_TIMEOUT });
+    return;
+  }
+  await expect.soft(input).toBeDisabled({ timeout: LOAD_TIMEOUT });
+  await expect.soft(reasonOf(page, name)).toContainText(how.endsWith('Accounts v2') ? /Accounts v2/ : /exclusive use/i, { timeout: LOAD_TIMEOUT });
 });

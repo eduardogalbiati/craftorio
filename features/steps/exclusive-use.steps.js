@@ -36,8 +36,10 @@
 // The start by another window calls the service as any window does (window.api.startExclusiveUse, channel
 // accounts:startExclusiveUse), and the page is told (accounts:changed). Nothing here calls a CLI or a provider.
 
+const path = require('path');
 const { expect } = require('@playwright/test');
 const { Then, When } = require('./fixtures');
+const { writeConfig } = require(path.join(__dirname, '..', '..', 'packages', 'engine', 'domains', 'accounts', 'store'));
 const { visibleTestId, accountId, accountRow: rowOf, savedConfig } = require('../support/accounts');
 
 const LOAD_TIMEOUT = 30000;
@@ -223,8 +225,14 @@ Then(/^the distribution (cannot be changed, its values still shown|can be change
   await expect(visibleTestId(page, 'accounts-v2-dist-row').first()).toBeVisible();
 });
 
-// As another window of the app does: the service saves it and tells every window
-When('another window starts the exclusive use of {string} until it is turned off', async ({ e2e }, name) => {
+// As another window of the app does: the service saves it and tells every window. "this window is not told" (#931): the
+// exclusive use is saved into the scenario's workspace as the service saves it, with no event, so the open page still
+// shows what it read before (as a second window that started it before this one heard of it)
+When(/^another window starts the exclusive use of "([^"]+)" until it is turned off(, and this window is not told)?$/, async ({ e2e }, name, untold) => {
+  if (untold) {
+    await writeConfig(e2e.accountsWorkspace, { exclusiveUse: { accountId: accountId(name), since: new Date().toISOString(), until: null } }, { revision: savedConfig(e2e).revision });
+    return;
+  }
   const answer = await e2e.window.evaluate(async (id) => {
     try {
       const { revision } = await window.api.listAccounts();
