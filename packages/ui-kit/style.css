@@ -533,6 +533,9 @@ svg.ui-icon { fill: none; stroke: currentColor; flex: none; }
 .chain-picker .cp-estimate { font-style: italic; }
 .empty-state { grid-column: 1 / -1; text-align: center; padding: 60px 20px; border: 1px dashed var(--border); border-radius: 12px; }
 .empty-state b { font-size: 15px; }
+/* #868: the title on its own line, so an action right after it ("Start workflow") sits centred under it, not beside it */
+.empty-state > b { display: block; }
+.empty-state > b + .btn { margin-top: 12px; }
 /* #388 a lab screen opened while Developer mode is off (view-registry.js showView): its title, the notice, the switch */
 .lab-locked { max-width: 520px; margin: 60px auto; padding: 24px 20px; text-align: center; border: 1px dashed var(--border); border-radius: 12px; }
 .lab-locked-title { display: inline-flex; align-items: center; gap: 8px; margin: 0 0 8px; font-size: 16px; }
@@ -1478,6 +1481,10 @@ body.resizing-dock .term-body { pointer-events: none; }
 /* #389: the agent's name is the card's button (Tab reaches the cards in order), drawn as the title */
 .agent-card .card-title.link-btn { color: var(--text); text-align: left; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .agent-card .card-title.link-btn:focus-visible { outline: var(--focus-ring); outline-offset: 2px; border-radius: 4px; }
+/* #868: the footer wraps instead of squeezing the model's name or pushing Customize out of a narrow card; with
+   chips (the Product Owner's calibration and cost) the summary takes its own line above them */
+.agent-card .card-actions { flex-wrap: wrap; row-gap: 6px; }
+.agent-card .card-actions:has(> .badge) > .agent-card-summary { flex: 1 0 100%; }
 .agent-skills { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; }
 .agent-skill { font-size: 10.5px; padding: 1px 7px; border-radius: 99px; background: rgba(124,156,255,.1); border: 1px solid rgba(124,156,255,.3); color: var(--text); }
 .agent-skill.missing { background: none; border-style: dashed; border-color: var(--yellow); color: var(--yellow); }

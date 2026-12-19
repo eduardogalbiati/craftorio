@@ -18,6 +18,7 @@ const { FEATURE } = require('../support/workflows');
 const root = path.join(__dirname, '..', '..');
 const {
   SIDEBAR_ALIASES, areaIds, areaItem, areaMenu, eachScreen, entryName, escapeRe, findScreen, openScreen, rail, railArea,
+  unfoldNarrowMenu,
 } = require('../support/area-menu');
 
 const header = (page) => page.getByRole('banner');
@@ -266,6 +267,7 @@ Then('the {string} screen is open in the {string} area', async ({ e2e }, screen,
 
 When('I choose the project {string} beside the menu', async ({ e2e }, name) => {
   const page = e2e.window;
+  await unfoldNarrowMenu(page); // #868: the selector is in the menu, folded below 1200 px
   await projectSelector(page).click();
   await page.getByRole('listbox').filter({ visible: true })
     .getByRole('option', { name, exact: true }).click();

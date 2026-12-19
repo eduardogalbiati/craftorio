@@ -42,7 +42,10 @@
 .pulls-item.on { border-color: #3d4f8f; background: #1b2440; }
 .pulls-item-head { display: flex; gap: 10px; align-items: baseline; min-width: 0; }
 .pulls-item-head b { flex: 1; min-width: 0; font-weight: 600; }
-.pulls-item-meta { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.pulls-item-meta { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; min-width: 0; }
+/* #868: a pill longer than the card ("Auto-merge on · waiting for the conflict to be resolved") ends with "…" inside
+   it, its full text on hover (pulls-preview.js itemHtml) */
+.pulls-item-meta > .pulls-pill { display: block; min-width: 0; max-width: 100%; line-height: 22px; overflow: hidden; text-overflow: ellipsis; }
 .pulls-age { margin-left: auto; color: var(--muted); font-size: 12px; }
 .pulls-empty { margin: 0; }
 /* #225: the list scrolls by itself (its end reads the next page), the merged / closed line, the loading, error and

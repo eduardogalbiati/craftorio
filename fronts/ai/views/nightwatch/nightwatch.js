@@ -360,10 +360,10 @@
       </tr>`).join('');
     return `<div class="card nw-card">
       <div class="row nw-card-head"><h3>${t('nightwatch.nights')}</h3><span class="muted small">${t('nightwatch.click_a_night_or_a_self')}</span></div>
-      <table class="u-table nw-nights"><thead><tr><th>${t('nightwatch.window')}</th><th class="num">${t('nightwatch.hours')}</th><th class="num">${t('nightwatch.occupancy_2')}</th><th class="num">${t('nightwatch.idle_2')}</th><th class="num">${t('nightwatch.no_work')}</th><th class="num">${t('nightwatch.incidents')}</th><th class="num">${t('nightwatch.resolved')}</th><th class="num">${t('nightwatch.ttd')}</th><th class="num">${t('nightwatch.ttr')}</th><th class="num">${t('nightwatch.saved_est')}</th><th class="num">${t('nightwatch.watch')}</th><th>${t('nightwatch.safety')}</th></tr></thead>
+      <div class="table-wrap"><table class="u-table nw-nights"><thead><tr><th>${t('nightwatch.window')}</th><th class="num">${t('nightwatch.hours')}</th><th class="num">${t('nightwatch.occupancy_2')}</th><th class="num">${t('nightwatch.idle_2')}</th><th class="num">${t('nightwatch.no_work')}</th><th class="num">${t('nightwatch.incidents')}</th><th class="num">${t('nightwatch.resolved')}</th><th class="num">${t('nightwatch.ttd')}</th><th class="num">${t('nightwatch.ttr')}</th><th class="num">${t('nightwatch.saved_est')}</th><th class="num">${t('nightwatch.watch')}</th><th>${t('nightwatch.safety')}</th></tr></thead>
       <tbody>${rows}
         <tr class="nw-baseline" title="${t('nightwatch.diario_do_orchestrator_the_night_before')}"><td>${esc(b.label)}</td><td class="num">${hours(b.hours)}</td><td class="num">${pct(b.activeHours / b.hours)}</td><td class="num">${hours(b.idleHours)}</td><td class="num">${hours(b.idleNoWorkHours)}</td><td class="num">—</td><td class="num">—</td><td class="num">${dur(b.ttdMs)}</td><td class="num">${dur(b.ttrMs)}</td><td class="num">—</td><td class="num">—</td><td>—</td></tr>
-      </tbody></table>
+      </tbody></table></div>
     </div>`;
   }
 
