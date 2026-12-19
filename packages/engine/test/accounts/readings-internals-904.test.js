@@ -204,3 +204,26 @@ test('#904 a reading after a failure ends the unavailable state', async (t) => {
   await fiveHour(ws, 0.5, END, NOW + 1000);
   assert.equal(readAccount(ws, { accountId: 'a1', now: NOW + 1000 }).signIn, 'signed-in');
 });
+
+test('Claude prepaid credit rejection clears only the operational balance, never a newer refill', async t => {
+  const ws = newWorkspace(t);
+  const { writeConfig } = require('../../domains/accounts/store');
+  const { updateBalance } = require('../../domains/accounts/limits');
+  await writeConfig(ws, { accounts: [{ id: 'a1', name: 'API', provider: 'claude', type: 'api' }], order: ['a1'], limits: { a1: { minBalanceUsd: 10 } } }, { revision: 0 });
+  const message = 'Credit balance is too low';
+  await notice(ws, 'usage limit reached', NOW);
+  assert.equal(readState(ws).accounts.a1.balance, undefined);
+  await notice(ws, message, NOW + 1);
+  assert.equal(readState(ws).accounts.a1.balance.usd, 0);
+  await updateBalance(ws, { accountId: 'a1', usd: 50, now: END });
+  await notice(ws, message, NOW + 2);
+  assert.equal(readState(ws).accounts.a1.balance.usd, 50);
+  const { initialCredit } = require('../../domains/accounts/store');
+  await notice(ws, message, END + 1);
+  await notice(ws, message, END + 2);
+  const exhausted = readState(ws).accounts.a1.balance;
+  assert.equal(exhausted.usd, 0);
+  assert.equal(initialCredit(ws, 'a1', exhausted), 50);
+  await updateBalance(ws, { accountId: 'a1', usd: 200, now: END + 3 });
+  assert.equal(initialCredit(ws, 'a1', readState(ws).accounts.a1.balance), 200);
+});

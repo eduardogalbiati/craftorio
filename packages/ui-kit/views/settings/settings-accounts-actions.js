@@ -33,7 +33,7 @@
 // accounts-v2-notice with -sign-in and -close. The removal's question is the app's confirm-modal.
 // load: after views/settings/settings-accounts-exclusive.js
 (function () {
-  /** @typedef {{ id: string, name: string, type: string | null, state: string, available?: boolean, reasons?: string[] }} Account */
+  /** @typedef {{ id: string, name: string, provider: string, type: string | null, state: string, available?: boolean, reasons?: string[] }} Account */
   /** @typedef {'balance' | 'end' | 'exclusive' | 'pause' | 'remove' | 'rename' | 'resume'} Action */
   /** @typedef {{ action: Action, id: string, name: string, root: unknown, reason?: string, reasons: string[], message?: string }} Refused */
   /** @typedef {'balance' | 'rename'} DialogAction */
@@ -114,8 +114,8 @@
     const { action, id, name, reason, reasons } = notice;
     const why = whyNot(notice).map(esc);
     const account = list?.accounts.find((a) => a.id === id);
-    // the app signs in to subscriptions only, as on the row
-    const signIn = reasons.includes('sign-in-again') && account && account.type !== 'api'
+    // Claude Console also supports interactive sign-in.
+    const signIn = reasons.includes('sign-in-again') && account && (account.type !== 'api' || account.provider === 'claude')
       ? `<button type="button" class="btn sm" data-testid="accounts-v2-notice-sign-in" data-account-id="${esc(id)}">${say('sign_in_action')}</button>` : '';
     return `<div class="page-alerts"><div class="alert alert-${reason ? 'warning' : 'error'}" role="alert" data-testid="accounts-v2-notice">
         <span class="alert-icon" aria-hidden="true">${icon('alert')}</span>

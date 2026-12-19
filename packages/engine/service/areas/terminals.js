@@ -130,13 +130,26 @@ module.exports = (ctx) => {
   function openAccountSignIn({ kind: _kind, accountId, cols, rows, ...others }) {
     // neither the name nor the value of the field: a credential may have been sent by mistake
     if (Object.keys(others).length) throw clientError('An account sign-in takes only accountId, cols and rows.');
-    const { provider, dir, onClose } = ctx.accountToSignIn(accountId);
-    const command = signInCommands()[provider];
-    const spec = commandSpec(command);
-    if (simulation.simulationOnly()) return openSimulated(spec, accountLoginCommand(provider, dir) ?? command, onClose);
+    const { provider, type, dir, onClose } = ctx.accountToSignIn(accountId);
+    const consoleLogin = provider === 'claude' && type === 'api';
+    const keyLogin = consoleLogin && dir && process.platform === 'linux';
+    const command = keyLogin ? 'Claude API key' : consoleLogin ? 'claude auth login --console' : signInCommands()[provider];
+    const spec = keyLogin ? {
+      title: command, cwd: os.homedir(), file: process.execPath,
+      args: [path.join(__dirname, '../claude-key-login.js')],
+      env: { ...cliEnv(), ELECTRON_RUN_AS_NODE: '1' },
+    } : consoleLogin ? {
+      title: command, cwd: os.homedir(), file: process.platform === 'win32' ? 'cmd.exe' : 'claude',
+      args: process.platform === 'win32' ? '/d /s /c "claude auth login --console"' : ['auth', 'login', '--console'],
+      env: { ...cliEnv() },
+    } : commandSpec(command);
+    if (consoleLogin) {
+      for (const key of ['ANTHROPIC_API_KEY', 'ANTHROPIC_AUTH_TOKEN', 'CLAUDE_CODE_OAUTH_TOKEN', 'ANTHROPIC_BASE_URL']) delete spec.env[key];
+    }
+    if (simulation.simulationOnly()) return openSimulated(spec, consoleLogin ? command : accountLoginCommand(provider, dir) ?? command, onClose);
     const folder = accountEnv(registry.byId(provider).type, { dir });
     // adding an account never creates its folder
-    for (const profile of Object.values(folder)) fs.mkdirSync(profile, { recursive: true });
+    for (const profile of Object.values(folder)) fs.mkdirSync(profile, { recursive: true, mode: 0o700 });
     return { ...openProgram({ ...spec, env: { ...spec.env, ...folder }, onExit: onClose }, cols, rows), cwd: spec.cwd };
   }
 

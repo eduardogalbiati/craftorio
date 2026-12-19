@@ -125,7 +125,7 @@
         ${account ? '' : choiceHtml('provider', providers().map((id) => [id, labelOf(id)]), values.provider)}
         ${choiceHtml('type', types, values.type)}
         ${account ? '' : nameHtml(values.name)}
-        ${account ? '' : `<p class="acv2-note">${window.Icons.icon('terminal')}<span>${say('form.no_key')}</span></p>`}
+        ${account ? '' : `<p class="acv2-note">${window.Icons.icon('terminal')}<span data-login-hint>${say('form.no_key')}</span></p>`}
         ${choiceHtml('billing', billings, values.billing)}
         <div class="acv2-limits" data-part="prepaid">
           ${amountHtml('min-balance', values['min-balance'])}
@@ -174,6 +174,7 @@
     for (const option of type?.options ?? []) option.disabled = !types.some((c) => c.type === option.value && c.offered);
     if (type) type.value = values.type;
     fill(find(f, `#${idOf('type')}-hint`), types.map(why).filter(Boolean).join(' '));
+    if (!f.account) fill(find(f, '[data-login-hint]'), say(values.provider === 'claude' && values.type === 'api' ? 'form.claude_console' : 'form.no_key'));
     const provider = /** @type {HTMLSelectElement | null} */ (/** @type {unknown} */ (fieldOf(f, 'provider')));
     for (const option of provider?.options ?? []) option.disabled = !isOffered(option.value);
     const full = providers().filter((id) => !isOffered(id));

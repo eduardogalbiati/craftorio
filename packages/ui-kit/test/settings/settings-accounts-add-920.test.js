@@ -363,9 +363,9 @@ test('#920 a paused subscription whose session expired stays Paused and says tha
   assert.match(textOf(s.row('held')), /Sign in again to use it/);
 });
 
-test('#920 Sign in is on an expired subscription only, and a second click shows the open tab, also in another run', async () => {
+test('#920 Sign in is on expired subscriptions and Claude Console accounts, and a second click shows the open tab, also in another run', async () => {
   const s = await open({ list: listOf([account('fine'), expired('out', { provider: 'codex' }), expired('paid', { type: 'api', windows: undefined, balance: { usd: 1, minUsd: 0, source: 'estimate' }, periods: [] })]) });
-  assert.deepEqual(['fine', 'out', 'paid'].map((id) => s.has(id, 'sign-in')), [false, true, false]);
+  assert.deepEqual(['fine', 'out', 'paid'].map((id) => s.has(id, 'sign-in')), [false, true, true]);
   await s.press('out', 'sign-in');
   s.page.run("state.runs.set('another', Object.assign(newRunView(), { run: { id: 'another' } })); state.runId = 'another';");
   await s.press('out', 'sign-in');

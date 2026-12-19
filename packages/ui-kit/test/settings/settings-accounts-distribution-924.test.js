@@ -301,10 +301,11 @@ test('#924 a long name is whole on hover, and any name is shown as text', async 
   assert.deepEqual([el.getAttribute('title'), textOf(el), el.querySelectorAll('b').length], [name, name, 0]);
 });
 
-test('#924 an unknown figure is said in words, never as zero or an empty bar', async () => {
+test('#924 missing windows are hidden and unknown API balances stay explicit', async () => {
   const s = await open([subscription('a', { windows: { 'five-hour': UNKNOWN, weekly: UNKNOWN } }), api('key', { minBalanceUsd: 5 }, held('connected', 'unknown-balance'))]);
+  assert.doesNotMatch(s.text('a'), /unknown|not known/i);
+  assert.match(s.text('key'), /unknown|not known/i);
   for (const id of ['a', 'key']) {
-    assert.match(s.text(id), /unknown|not known/i);
     assert.doesNotMatch(s.text(id), /(^|[^\d.,])0\s?%|\$\s?0(\.00)?\b/);
     assert.doesNotMatch(s.row(id).outerHTML, /width:\s*0/);
     assert.equal(s.row(id).querySelectorAll('.acv2-bar').length, 0);

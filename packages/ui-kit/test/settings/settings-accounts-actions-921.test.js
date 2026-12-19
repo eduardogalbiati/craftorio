@@ -206,7 +206,8 @@ const ROWS = /** @type {[string, any, string[]][]} */ ([
   ['paused untyped', { type: null, ...held('paused', 'paused', 'type-to-confirm') }, ['Resume', 'Confirm type']],
   ['expired', held('session-expired', 'sign-in-again'), ['Sign in']],
   ['expired untyped', { type: null, ...held('session-expired', 'sign-in-again', 'type-to-confirm') }, ['Sign in', 'Confirm type']],
-  ['expired API', { ...API, ...held('session-expired', 'sign-in-again') }, ['Pause']],
+  ['expired API', { ...API, provider: 'claude', ...held('session-expired', 'sign-in-again') }, ['Sign in']],
+  ['expired Codex API', { ...API, provider: 'codex', ...held('session-expired', 'sign-in-again') }, ['Pause']],
 ]);
 
 test('#921 each row has the button of its state, never both Pause and Resume', async () => {
@@ -327,8 +328,10 @@ test('#921 the notice of a signed-out account offers Sign in, after which Resume
   assert.deepEqual([s.part('one', 'state'), s.said('notice')], ['Connected', '']);
 });
 
-test('#921 the notice offers no Sign in to an API account, nor for another reason', async () => {
-  const api = await refusedSignedOut(API);
+test('#921 the notice offers Claude Console sign-in only for supported API accounts with expired login', async () => {
+  const claude = await refusedSignedOut({ ...API, provider: 'claude' });
+  assert.ok(noticeButton(claude, SIGN_IN));
+  const api = await refusedSignedOut({ ...API, provider: 'codex' });
   assert.equal(!!noticeButton(api, SIGN_IN), false);
   const s = await onAction('resume');
   s.engine.answers.resume = refusal('cannot-resume', { reasons: ['quota'] });

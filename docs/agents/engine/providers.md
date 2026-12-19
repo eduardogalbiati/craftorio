@@ -143,7 +143,7 @@ unattended run may not start the CLIs, not even `--version`).
 
 | Fact | Claude Code | Codex CLI | Grok Build |
 |---|---|---|---|
-| API sign-in | Not verified. In code: `ANTHROPIC_API_KEY` counts as signed in (`claude-auth.js`) | Not verified | Not verified |
+| API sign-in | Claude Code 2.1.346 on Linux: the CLI offers `claude auth login --console`. An existing Console profile returned a billing error (insufficient credit) on one owner-approved Haiku call at zero reported cost. On Linux, a new isolated profile accepts a masked API key verified with GET /v1/models. The owner confirmed a real key connected. This stores primaryApiKey in the local Claude Code profile (.claude.json, plaintext, mode 0600). Removing an account retains the profile. Browser login on other platforms still needs manual confirmation. In code: `ANTHROPIC_API_KEY` counts as signed in (`claude-auth.js`) | Not verified | Not verified |
 | Balance | Not verified; the event below carries none | In code: `rate_limits.credits.balance` of the rollout files (`codexPlan`, `local-usage.js`) | Not verified |
 | Percentage | **Proved**: `rate_limit_event`, `rate_limit_info.unifiedWindows.five_hour` and `.seven_day`, `utilization` (0 to 1) | In code: `rate_limits.primary` / `.secondary`, `used_percent` (0 to 100) | Not verified |
 | Renewal time | **Proved**: the same windows' `resetsAt` (epoch seconds). In code: the limit message (`quotaReset`) | In code: `resets_at` (epoch seconds) of the same windows, and the limit message (`quotaReset`) | Not verified; the known limit messages name no time (`quotaReset` gives null) |
@@ -159,12 +159,13 @@ It was seen with one account, whose type was not checked: an API account may not
 Codex subscription. A credentials file, an environment key or the presence of usage windows does not
 prove a type. Until a row is proved, the owner confirms the type.
 
+Subscription usage comes from Claude Code get_usage or Codex account/rateLimits/read. Only reported windows are displayed. A normal API key does not provide a credit balance here. Prepaid progress starts at the amount the owner enters and subtracts locally recorded charges. After outside spending or a top-up, enter the current balance again. An explicit insufficient-credit response sets the operational balance to zero. The optional accounts/balance-references.json preserves only the progress reference, never credentials.
+
 **macOS**: the test with two Claude accounts is **missing** (no Mac in this check). The sign-in lives in
 the Keychain, not in the account's folder, so the limit of **one Claude account on macOS** stays.
 
 **Connection types that must not be offered** until their row is proved:
 
-- Claude API account
 - Codex API account
 - Grok API account
 - a second Claude account on macOS

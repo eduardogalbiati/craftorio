@@ -197,6 +197,15 @@ test('#910 a profile folder that cannot be created opens no terminal, and the ne
   await s.onlyOpens('other');
 });
 
+test('Claude API sign-in uses only the saved account folder and the fixed key prompt on the fake terminal', async (t) => {
+  const s = await setup(t, { real: true, change: { work: { type: 'api' } } });
+  await onPlatform('linux', () => s.open('work'));
+  assert.equal(spawned[0].file, process.execPath);
+  assert.deepEqual(spawned[0].args, [require.resolve('../../service/claude-key-login')]);
+  assert.deepEqual(spawned[0].folders, { CLAUDE_CONFIG_DIR: s.profile('work') });
+  await assert.rejects(s.request({ kind: 'command', command: 'claude auth login --console' }));
+});
+
 // ---- Refusals: in simulation and for a real terminal --------------------------------------------------------
 
 for (const real of [false, true]) {
@@ -227,9 +236,9 @@ for (const real of [false, true]) {
     await s.onlyOpens('other');
   });
 
-  test(`#910 ${mode}: an API account of any CLI is refused, with the reason`, async (t) => {
+  test(`#910 ${mode}: unsupported API providers are refused, with the reason`, async (t) => {
     const s = await setup(t, { real, change: { work: { type: 'api' }, default: { provider: 'grok', type: 'api' } } });
-    for (const accountId of ['work', 'default']) await s.refuses({ accountId }, /\bAPI\b/);
+    await s.refuses({ accountId: 'default' }, /\bAPI\b/);
     assert.equal(fs.existsSync(s.profile('work')), false);
     await s.onlyOpens('other');
     const codex = await setup(t, { real, change: { other: { type: 'api' } } });
@@ -382,3 +391,47 @@ for (const real of [false, true]) {
     await settled(); // an unhandled rejection fails the test
   });
 }
+
+test('Claude Console status rejects subscription, missing login, and other providers', () => {
+  const { consoleSignedIn } = require('../../service/claude-console');
+  const status = { loggedIn: true, apiProvider: 'firstParty', authMethod: 'oauth_token' };
+  assert.equal(consoleSignedIn(status), true);
+  for (const override of [{ loggedIn: false }, { authMethod: 'claude.ai' }, { subscriptionType: 'max' }, { apiProvider: 'bedrock' }, { authMethod: null }]) {
+    assert.equal(consoleSignedIn({ ...status, ...override }), false);
+  }
+});
+
+test('API key prompt validates before writing private Claude credentials', { skip: process.platform !== 'linux' }, async t => {
+  const { connect } = require('../../service/claude-key-login');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'key-test-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const file = path.join(dir, '.claude.json');
+  const key = 'sk-ant-api03-' + 'fake'.repeat(10);
+  await assert.rejects(connect(dir, key, async () => ({ ok: false, status: 401 })), /invalid/);
+  assert.ok(!fs.existsSync(file));
+  await connect(dir, key, async (url, opts) => {
+    assert.equal(new URL(url).origin, 'https://api.anthropic.com');
+    assert.equal(opts.redirect, 'error');
+    return { ok: true };
+  });
+  assert.equal(fs.statSync(file).mode & 0o777, 0o600);
+  assert.equal(JSON.parse(fs.readFileSync(file)).primaryApiKey, key);
+});
+
+test('Claude key input distinguishes local errors from provider refusals without echoing input', async t => {
+  const { connect, parseKey, reason } = require('../../service/claude-key-login');
+  const key = 'sk-ant-api03-' + 'dummy'.repeat(12);
+  for (const input of [key, ' "' + key + '" ', "export ANTHROPIC_API_KEY='" + key + "'", 'ANTHROPIC_API_KEY=' + key]) {
+    assert.equal(parseKey(input), key);
+  }
+  for (const [input, code] of [['', 'empty'], ['sk-ant-oat-example', 'kind'], [key + key, 'duplicate'], ['sk-ant-api03-...', 'format']]) {
+    await assert.rejects(connect('unused', input, () => assert.fail()), { message: code });
+  }
+  if (process.platform !== 'linux') return;
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'auth-refusal-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  for (const status of [401, 403, 429]) {
+    await assert.rejects(connect(dir, key, async () => ({ ok: false, status })), e => reason(e).includes(String(status)) && !reason(e).includes(key));
+  }
+  assert.deepEqual(fs.readdirSync(dir), []);
+});

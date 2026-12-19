@@ -63,8 +63,8 @@ function lowered(/** @type {Workspace} */ ws, /** @type {string} */ accountId, /
  * @param {{ accountId: string, now?: number }} query
  * @returns {{ usd: number | null, source: FigureSource }}
  */
-function readBalance(ws, { accountId, now = Date.now() }) {
-  const { usd, since } = lowered(ws, accountId, readState(ws).accounts[accountId]?.balance, now);
+function readBalance(ws, { accountId, now = Date.now() }, saved = readState(ws).accounts[accountId]?.balance) {
+  const { usd, since } = lowered(ws, accountId, saved, now);
   if (usd === null) return { usd, source: 'unknown' };
   return { usd, source: since.usd > 0 || !since.complete || since.unreadable ? 'estimate' : 'official' };
 }

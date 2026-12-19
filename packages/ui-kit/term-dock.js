@@ -173,6 +173,7 @@ async function openTerminal({ kind, sessionId, runId, label, open }) {
   try {
     const res = await (open ? open(term.cols, term.rows) : api.termOpen({ kind, runId, sessionId, cols: term.cols, rows: term.rows }));
     tab.id = res.id;
+    tab.keyPrompt = kind === SIGN_IN_KIND && res.title === 'Claude API key';
     if (res.windowsPty) term.options.windowsPty = res.windowsPty;
     if (res.title && !(label && [SIGN_IN_KIND, ...LOG_KINDS].includes(kind))) tab.title = res.title;
     renderTermTabs();
@@ -239,7 +240,7 @@ function wireTerminal(tab) {
     }
     // xterm must not send ^V, but the browser's native paste event goes through: it carries the
     // clipboard text with no clipboard-read permission (a browser tab, the remote window, #746)
-    if ((mod && k === 'v') || (e.shiftKey && e.key === 'Insert')) return false;
+    if (((mod || (tab.keyPrompt && (e.ctrlKey || e.metaKey))) && k === 'v') || (e.shiftKey && e.key === 'Insert')) return false;
     return true;
   });
   // The paste of Ctrl+V / Cmd+V / Shift+Insert and of an Edit menu (#746): read from the event, then
@@ -252,7 +253,7 @@ function wireTerminal(tab) {
     const text = e.clipboardData?.getData('text/plain');
     if (!text) return;
     if (readOnlyTerm(tab.kind)) { (tab.flash || flashTermMsg)(t('term_dock.this_terminal_is_read_only')); return; }
-    term.paste(text);
+    pasteText(tab, text);
   }, true);
   pane.addEventListener('contextmenu', (e) => {
     e.preventDefault();
@@ -286,7 +287,16 @@ async function pasteIntoTerm(tab) {
   tab.lastPaste = Date.now();
   if (!text) return;
   if (readOnlyTerm(tab.kind)) { flash(t('term_dock.this_terminal_is_read_only')); return; }
-  tab.term.paste(text);
+  pasteText(tab, text);
+}
+
+// A second paste replaces the secret. Never submit a copied trailing newline.
+function pasteText(tab, text) {
+  if (!tab.keyPrompt) return tab.term.paste(text);
+  const key = text.trim();
+  if (!key || /[\x00-\x1f\x7f]/.test(key)) return;
+  tab.term.paste('\x15' + key);
+  tab.term.focus();
 }
 
 let termMsgTimer = null;
