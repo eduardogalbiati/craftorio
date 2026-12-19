@@ -327,7 +327,7 @@ const methods = {
         const res = await this.attemptCall({ session, agent, agentName, stepId, cli }, () => providers.runTurn({
           provider, model: agent.model, effort: agent.effort, providerSessionId: session.providerSessionId,
           prompt, cwd: (session.cwd = this.workingDir(agent)), extraArgs, agentEnv, accountEnv, envPlatforms, envPassthrough, attachments,
-          timeoutMs, attempt: a,
+          timeoutMs, attempt: a, runId: this.runId, // #1013: a failed CLI turn is recorded with its run
           signal: turnAbort.signal, hint, render, onSpawn,
           onItem: (item) => { track(item); idle.item(item); this.emitEvent('session.stream', { session_id: session.id, turn, item }); },
         }).finally(timing));

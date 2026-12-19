@@ -9,6 +9,10 @@
 //
 // Normalized items emitted via onItem():
 //   { kind: 'spawn' | 'session' | 'thinking' | 'text' | 'tool_call' | 'tool_result' | 'usage' | 'stderr' | 'raw', ... }
+//
+// #1013: a CLI turn that fails (spawn error, error result, non-zero exit, time limit) is recorded once as
+// provider.turn.failed (@craftorio/shared/event-record) with opts.runId as its run, and rejects with the same error
+// (err.partial kept); the run ending on it adds no second occurrence (R18). A cancel and the mock record nothing.
 
 require('../domains/workspace/legacy-env'); // MULTIAGENT_* → CRAFTORIO_* for scripts and shells written before the rename (T2b)
 const {
@@ -48,6 +52,7 @@ const {
 } = require('./provider-limits');
 const { followAccounts, runOnAccount, turnAccountName } = require('./turn-account');
 const { emptyUsage } = require('@craftorio/shared/providers/usage');
+const { recordFailure } = require('@craftorio/shared/event-record');
 
 function sleep(ms, signal) {
   return /** @type {Promise<void>} */ (new Promise((resolve, reject) => {
@@ -473,6 +478,8 @@ function runCli(opts, parser) {
       done = true;
       // #233: a turn that ends without its result (timeout, cancel, crash) still paid for its model calls
       if (err) err.partial = { usage: acc.usage || acc.streamUsage || null, costUsd: acc.costUsd, modelCalls: acc.modelCalls || 0 };
+      // #1013: one record of the failed turn, the same error rejected; a cancel the person asked for is no failure
+      if (err && err.message !== 'Cancelled') recordFailure(err, { name: 'provider.turn.failed', module: 'providers', scope: { runId: opts.runId || null } });
       clearTimeout(timer);
       if (promptFile) fs.rm(promptFile, { force: true }, () => {});
       signal?.removeEventListener('abort', onAbort);

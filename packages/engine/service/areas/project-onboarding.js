@@ -58,6 +58,7 @@
 // analysis is asked for (startPaid → askDocs), before that the docs are read by code alone.
 // #600: finish starts the state's `deep` in the background, deepAnalysis/changed again: service/project-onboarding-deep-analysis.js.
 // The E2E hooks of a simulated onboarding: service/project-onboarding-e2e.js.
+// #1017: a failed install's record (once, closed by one that works or a removal): service/project-onboarding-install-failures.js.
 
 const fs = require('fs');
 const path = require('path');
@@ -69,6 +70,7 @@ const agents = require('../../domains/agents/agents');
 const arch = require('../../domains/oracle/oracle-architecture');
 const depsCache = require('../../engine/deps-cache');
 const { oneLine } = require('../../engine/gate-summary');
+const { forgetInstall, noteInstall } = require('../project-onboarding-install-failures');
 const folderImport = require('../../domains/project/folder-import');
 const issues = require('../../domains/backlog/issues');
 const { noBaseBranch, projectBaseBranch, projectSaysTurn } = require('../../domains/project');
@@ -469,6 +471,7 @@ function createOnboarding({ projectsDir, reposDir, git = execGit, cli = machineC
     const r = await depsCache.installWithFallback(guarded, { manager: cmd, args, lockfile: deps.lockfile }, { cwd: p.folder });
     const tried = r?.fallback ? { fallback: r.fallback, outOfSync: oneLine(r.outOfSync || '', 160) } : {};
     const why = r?.reason || `${r?.fallback || deps.command} exited with code ${r?.code}`;
+    noteInstall(projectsDir, projectId, projects.importSubject(projectId), r, deps.command, why);
     change(projectId, { deps: { ...deps, ...tried, ...(r?.code === 0 ? { status: 'installed', reason: undefined } : { status: 'failed', reason: oneLine(why, 160) }) } });
     return status(projectId);
   }
@@ -641,7 +644,7 @@ function createOnboarding({ projectsDir, reposDir, git = execGit, cli = machineC
    */
   function status(projectId) {
     const p = projectOf(projectId);
-    if (!p) { states.delete(projectId); work.delete(projectId); }
+    if (!p) { states.delete(projectId); work.delete(projectId); forgetInstall(projectsDir, projectId); }
     else if (!states.has(projectId) && p.onboarding) restore(p);
     const s = states.get(projectId);
     if (!s) throw clientError(`No onboarding runs for the project ${projectId}.`);
