@@ -31,15 +31,15 @@ async function setup(t, dirOf, { paused = false } = {}) {
   return { area, asked, closed: new Promise((resolve) => { events.once('accounts:changed', resolve); }), ws };
 }
 
-function onMac(t) {
+function onPlatform(t, platform) {
   const own = /** @type {PropertyDescriptor} */ (Object.getOwnPropertyDescriptor(process, 'platform'));
   t.after(() => Object.defineProperty(process, 'platform', own));
-  Object.defineProperty(process, 'platform', { ...own, value: 'darwin' });
+  Object.defineProperty(process, 'platform', { ...own, value: platform });
 }
 
 test('#910 on macOS a Claude account saved with the default folder\'s own path signs in, checked as the default folder', async (t) => {
   const s = await setup(t, (root) => path.join(root, '.claude'));
-  onMac(t);
+  onPlatform(t, 'darwin');
   s.area.accountToSignIn('work').onClose();
   await s.closed;
   assert.deepEqual(s.asked, ['default']);
@@ -55,8 +55,16 @@ test('#910 a resume checks an account saved with the default folder\'s own path 
   assert.equal(Boolean(readConfig(s.ws).accounts[0].paused), false);
 });
 
-test('#910 an account on another folder has that folder checked', async (t) => {
+test('#910 macOS refuses a Claude sign-in outside the default folder before probing it', async (t) => {
   const s = await setup(t, (root) => path.join(root, 'profiles', 'work'));
+  onPlatform(t, 'darwin');
+  assert.throws(() => s.area.accountToSignIn('work'), /macOS.*Keychain/i);
+  assert.deepEqual(s.asked, []);
+});
+
+test('#910 on Linux an account on another folder has that folder checked', async (t) => {
+  const s = await setup(t, (root) => path.join(root, 'profiles', 'work'));
+  onPlatform(t, 'linux');
   s.area.accountToSignIn('work').onClose();
   await s.closed;
   assert.deepEqual(s.asked, ['folder']);
