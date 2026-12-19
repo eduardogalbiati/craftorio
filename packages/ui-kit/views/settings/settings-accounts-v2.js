@@ -262,7 +262,7 @@
       type === null ? button('confirm-type', 'confirm_type') : '',
       window.SettingsAccountsUsage.toggleHtml(account, usageId),
       end,
-      own === EXPIRED && (type !== 'api' || account.provider === 'claude') ? button('sign-in', 'sign_in_action') : actions.mainHtml(account, nameId),
+      own === EXPIRED && (type !== 'api' || !!Providers.byId(account.provider)?.consoleApi) ? button('sign-in', 'sign_in_action') : actions.mainHtml(account, nameId),
       actions.moreHtml(account),
     ].join('')}</div>`;
   }
@@ -282,15 +282,16 @@
 
   function rowStatus(/** @type {Account} */ account) {
     const { shown, notes } = standingOf(account);
-    if (account.provider === 'claude' && account.type === 'api' && account.reasons.includes('unknown-balance')) {
+    if (!!Providers.byId(account.provider)?.consoleApi && account.type === 'api' && account.reasons.includes('unknown-balance')) {
       const i = notes.indexOf(say('reason.unknown-balance'));
       if (i >= 0) notes[i] = shown === EXPIRED ? say('balance_update.connect') : say('balance_update.claude');
     }
-    const prepaidClaude = account.provider === 'claude' && account.type === 'api' && account.balance?.minUsd != null;
+    const billingUrl = Providers.byId(account.provider)?.consoleApi?.billingUrl;
+    const prepaidClaude = billingUrl && account.type === 'api' && account.balance?.minUsd != null;
     const empty = prepaidClaude && account.balance?.usd === 0;
     if (empty && shown === EXPIRED) notes.push(say('balance_update.empty'));
     const billing = prepaidClaude && (empty || account.balance?.usd == null) && shown !== EXPIRED
-      ? `<a data-testid="accounts-v2-claude-billing" href="https://platform.claude.com/spending/billing" target="_blank" rel="noopener noreferrer">${say(empty ? 'balance_update.empty' : 'balance_update.billing')}</a>` : '';
+      ? `<a data-testid="accounts-v2-claude-billing" href="${html(billingUrl)}" target="_blank" rel="noopener noreferrer">${say(empty ? 'balance_update.empty' : 'balance_update.billing')}</a>` : '';
     return { shown, notes, billing };
   }
 

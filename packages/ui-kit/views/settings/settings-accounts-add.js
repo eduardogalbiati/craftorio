@@ -174,7 +174,7 @@
     for (const option of type?.options ?? []) option.disabled = !types.some((c) => c.type === option.value && c.offered);
     if (type) type.value = values.type;
     fill(find(f, `#${idOf('type')}-hint`), types.map(why).filter(Boolean).join(' '));
-    if (!f.account) fill(find(f, '[data-login-hint]'), say(values.provider === 'claude' && values.type === 'api' ? 'form.claude_console' : 'form.no_key'));
+    if (!f.account) fill(find(f, '[data-login-hint]'), say(!!Providers.byId(values.provider)?.consoleApi && values.type === 'api' ? 'form.claude_console' : 'form.no_key'));
     const provider = /** @type {HTMLSelectElement | null} */ (/** @type {unknown} */ (fieldOf(f, 'provider')));
     for (const option of provider?.options ?? []) option.disabled = !isOffered(option.value);
     const full = providers().filter((id) => !isOffered(id));

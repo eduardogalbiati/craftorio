@@ -274,7 +274,7 @@ function listedAccount(/** @type {Workspace} */ ws, /** @type {Config} */ config
     const saved = readState(ws).accounts[id]?.balance;
     const balance = { ...readBalance(ws, query, saved), ...(saved ? { initialUsd: initialCredit(ws, id, saved) } : {}), minUsd: limits.minBalanceUsd ?? null, complete: isBalanceComplete(ws, query) };
     // Claude's billing rejection gives no exact credit value.
-    if (account.provider === 'claude' && balance.usd === 0) balance.source = 'estimate';
+    if (!!registry.byId(account.provider)?.consoleApi && balance.usd === 0) balance.source = 'estimate';
     return { ...base, balance, periods: readCaps(ws, query) };
   }
   const windows = Object.entries(readAccount(ws, query).windows).map(([window, figure]) => [window, listedWindow(ws, id, figure)]);
@@ -288,7 +288,7 @@ module.exports = (/** @type {any} */ ctx) => {
   // Whether the account is signed in, checked now. Only the check of a default folder asks the macOS Keychain
   /** @returns {Promise<{ signedIn: boolean, account?: string }>} */
   const checkSignIn = async (/** @type {Pick<Account, 'provider' | 'dir' | 'type'>} */ { provider, dir, type }) => (
-    provider === 'claude' && type === 'api' && !require('../../engine/simulation').simulationOnly()
+    !!registry.byId(provider)?.consoleApi && type === 'api' && !require('../../engine/simulation').simulationOnly()
       ? require('../claude-console').consoleStatus(dir ?? cliConfigDirs(ctx.host.cliHome).claude) :
     onDefaultFolder({ provider, dir }) ? { signedIn: await ctx.signedInOnDefault(provider) } : ctx.accountStatus({ provider, dir }));
 

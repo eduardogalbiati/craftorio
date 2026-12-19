@@ -28,7 +28,7 @@ function oneAccountReason(/** @type {string} */ provider) {
   return process.platform === 'darwin' && registry.resolve(provider)?.macKeychainSignIn ? 'one-account-on-macos' : null;
 }
 
-const isProved = (/** @type {Account['type']} */ type, /** @type {string} */ provider) => type !== 'api' || provider === 'claude';
+const isProved = (/** @type {Account['type']} */ type, /** @type {string} */ provider) => type !== 'api' || !!registry.byId(provider)?.consoleApi;
 
 /**
  * Every CLI's connection types, with why one cannot be added to these accounts.

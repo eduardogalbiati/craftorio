@@ -23,6 +23,7 @@
 //   its sign-in is found.
 // - No message text, e-mail or credential is saved. A damaged state.json throws and is left as it is.
 
+const registry = require('@craftorio/shared/providers');
 const { isDeepStrictEqual } = require('util');
 const {
   isQuotaError,
@@ -238,10 +239,11 @@ async function recordFailure(ws, { type, message, now = Date.now(), ...target })
     previousUsd = 0;
     const changed = withSignIn(account, 'signed-in', now);
     // An explicit prepaid rejection is operationally zero, not a provider balance reading.
-    if (type === 'claude-code' && /credit balance is too low|insufficient[_ ]credits?/i.test(text)) {
+    const adapter = registry.byType(type);
+    if (adapter?.consoleApi?.creditRejection.test(text)) {
       const config = readConfig(ws);
       const id = target.accountId;
-      if (config.limits[id]?.minBalanceUsd != null && config.accounts.some(a => a.id === id && a.type === 'api' && a.provider === 'claude')
+      if (config.limits[id]?.minBalanceUsd != null && config.accounts.some(a => a.id === id && a.type === 'api' && a.provider === adapter.id)
           && (!account.balance || Date.parse(account.balance.updatedAt) < now)) {
         if (account.balance?.usd === 0) return changed;
         previousUsd = account.balance?.usd ?? 0;

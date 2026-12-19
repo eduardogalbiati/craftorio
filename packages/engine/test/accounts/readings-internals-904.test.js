@@ -219,7 +219,8 @@ test('Claude prepaid credit rejection clears only the operational balance, never
   await notice(ws, message, NOW + 2);
   assert.equal(readState(ws).accounts.a1.balance.usd, 50);
   const { initialCredit } = require('../../domains/accounts/store');
-  await notice(ws, message, END + 1);
+  await notice(ws, 'insufficient_credits', END + 1);
+  assert.equal(readState(ws).accounts.a1.balance.usd, 0);
   await notice(ws, message, END + 2);
   const exhausted = readState(ws).accounts.a1.balance;
   assert.equal(exhausted.usd, 0);

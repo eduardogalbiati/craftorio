@@ -115,7 +115,7 @@
     const why = whyNot(notice).map(esc);
     const account = list?.accounts.find((a) => a.id === id);
     // Claude Console also supports interactive sign-in.
-    const signIn = reasons.includes('sign-in-again') && account && (account.type !== 'api' || account.provider === 'claude')
+    const signIn = reasons.includes('sign-in-again') && account && (account.type !== 'api' || !!Providers.byId(account.provider)?.consoleApi)
       ? `<button type="button" class="btn sm" data-testid="accounts-v2-notice-sign-in" data-account-id="${esc(id)}">${say('sign_in_action')}</button>` : '';
     return `<div class="page-alerts"><div class="alert alert-${reason ? 'warning' : 'error'}" role="alert" data-testid="accounts-v2-notice">
         <span class="alert-icon" aria-hidden="true">${icon('alert')}</span>

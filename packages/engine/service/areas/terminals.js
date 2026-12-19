@@ -131,7 +131,7 @@ module.exports = (ctx) => {
     // neither the name nor the value of the field: a credential may have been sent by mistake
     if (Object.keys(others).length) throw clientError('An account sign-in takes only accountId, cols and rows.');
     const { provider, type, dir, onClose } = ctx.accountToSignIn(accountId);
-    const consoleLogin = provider === 'claude' && type === 'api';
+    const consoleLogin = !!registry.byId(provider)?.consoleApi && type === 'api';
     const keyLogin = consoleLogin && dir && process.platform === 'linux';
     const command = keyLogin ? 'Claude API key' : consoleLogin ? 'claude auth login --console' : signInCommands()[provider];
     const spec = keyLogin ? {
