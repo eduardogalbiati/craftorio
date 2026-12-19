@@ -232,6 +232,75 @@ test('#1012 a recordFailure that is not bound to @craftorio/shared/event-record 
     'events.recordFailure bound to the shared recorder counts as recorded');
 });
 
+test('#1012 a recorder call counts only when it records the caught error itself', async (t) => {
+  const root = scratch(t, {
+    // `result.error` names a property, not the caught `error`: the failure is lost.
+    [probe('property')]: sample('function sample(f, result) { try { f(); } catch (error) { recordFailure(result.error, EV); } }'),
+    [probe('caught')]: sample('function sample(f) { try { f(); } catch (error) { recordFailure(error, EV); } }'),
+  });
+  const problems = await problemsOf(root);
+  assert.deepEqual(about(problems, probe('property')).map((p) => `${p.line}:${p.kind}`), [`${LINE}:missing`],
+    `recording result.error does not record the caught error (${JSON.stringify(problems)})`);
+  assert.deepEqual(about(problems, probe('caught')).map((p) => `${p.line}:${p.kind}`), [],
+    'recording the caught error is recorded');
+});
+
+test('#1012 a recordFailure declared in a case block shadows the shared recorder there only', async (t) => {
+  const root = scratch(t, {
+    [probe('shadow')]: sample([
+      'function sample(kind, f, state) {',
+      '  switch (kind) {',
+      "    case 'local': {",
+      '      const recordFailure = (s, e) => { s.last = e; };',
+      '      try { f(); } catch (e) { recordFailure(state, e); }',
+      '      break;',
+      '    }',
+      "    case 'shared': {",
+      '      try { f(); } catch (e) { throw recordFailure(e, EV); }',
+      '      break;',
+      '    }',
+      '    default:',
+      '  }',
+      '}',
+    ].join('\n')),
+    // A function declared in a case block is local to that block too.
+    [probe('declared')]: sample([
+      'function sample(kind, f, state) {',
+      '  switch (kind) {',
+      "    case 'local': {",
+      '      function recordFailure(s, e) { s.last = e; }',
+      '      try { f(); } catch (e) { recordFailure(state, e); }',
+      '      break;',
+      '    }',
+      '    default:',
+      '      try { f(); } catch (e) { throw recordFailure(e, EV); }',
+      '  }',
+      '}',
+    ].join('\n')),
+    // Inside a catch: the return through the case uses the local recordFailure, not the shared one.
+    [probe('exit')]: sample([
+      'function sample(kind, f) {',
+      '  try { f(); } catch (e) {',
+      '    switch (kind) {',
+      '      case 1: { const recordFailure = (x) => x; return recordFailure(e, EV); }',
+      '      default:',
+      '    }',
+      '    recordFailure(e, EV);',
+      '  }',
+      '}',
+    ].join('\n')),
+  });
+  const problems = await problemsOf(root);
+  const exit = about(problems, probe('exit'));
+  assert.deepEqual(exit.map((p) => p.line), [LINE + 1],
+    `the catch whose case returns through a local recordFailure fails the check (${JSON.stringify(problems)})`);
+  assert.equal(['missing', 'undecided'].includes(exit[0].kind), true, `a gap, not ${exit[0].kind}`);
+  assert.deepEqual(about(problems, probe('shadow')).map((p) => `${p.line}:${p.kind}`), [`${LINE + 4}:missing`],
+    `only the catch under the local recordFailure is missing (${JSON.stringify(problems)})`);
+  assert.deepEqual(about(problems, probe('declared')).map((p) => `${p.line}:${p.kind}`), [`${LINE + 4}:missing`],
+    `a function recordFailure in a case block is not the recorder (${JSON.stringify(problems)})`);
+});
+
 test('#1012 a root without packages/engine/modules.json has no problems and the command exits 0', async (t) => {
   const root = scratch(t, { [probe('failing')]: sample('function sample(f) { try { f(); } catch (e) {} }') }, { manifest: false });
   assert.deepEqual((await problemsOf(root)).map((p) => p.message), []);
