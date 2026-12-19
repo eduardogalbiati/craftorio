@@ -120,7 +120,11 @@ function parseLine(/** @type {string} */ text) {
 function readLedger(/** @type {Workspace} */ ws) {
   let text = '';
   try { text = fs.readFileSync(ledgerFile(ws), 'utf8'); } catch (e) {
-    if (e.code !== 'ENOENT') throw e;
+    if (e.code !== 'ENOENT') {
+      // A Windows directory read can report EISDIR without the file name.
+      if (e.code === 'EISDIR') e.message = 'Cannot read the accounts ledger: ' + e.message;
+      throw e;
+    }
   }
   const parsed = text.split('\n').filter((l) => l.trim()).map(parseLine);
   const lines = parsed.filter((l) => l !== null);
@@ -194,7 +198,15 @@ function checkWritable(ws) {
   const file = ledgerFile(ws);
   fs.accessSync(path.dirname(file), fs.constants.W_OK);
   // opened, not only asked about: a folder in its place passes the permission check
-  try { fs.closeSync(fs.openSync(file, 'r+')); } catch (e) {
+  try {
+    const fd = fs.openSync(file, 'r+');
+    try {
+      // Windows can open a directory with r+. Check the same handle before allowing a call.
+      if (!fs.fstatSync(fd).isFile()) throw new Error('The accounts ledger must be a regular file');
+    } finally {
+      fs.closeSync(fd);
+    }
+  } catch (e) {
     if (e.code !== 'ENOENT') throw e; // no call was recorded yet
   }
 }
