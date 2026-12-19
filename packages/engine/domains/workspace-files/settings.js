@@ -124,7 +124,7 @@ const DEFAULT_SETTINGS = {
   // #312: how long an account stays out after a usage limit whose message gives no reset time
   accountCooldownMinutes: 60,
   // #899: the new accounts (packages/engine/domains/accounts/store.js), off = the accounts above, unchanged; their
-  // Alternating and Smart strategies have flags of their own (off: Priority applies). Only set in this file for now.
+  // Alternating and Smart strategies have flags of their own (off: Priority applies). Turned on and off in Settings › Advanced › Experimental features (#931).
   // Flat booleans: a partly saved nested object would be replaced whole
   accountsV2: false,
   accountsAlternating: false,

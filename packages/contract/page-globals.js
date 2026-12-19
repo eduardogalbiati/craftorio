@@ -201,6 +201,7 @@ var api;
 /** @type {PageObject} */ var SettingsAccountsExclusiveBanner; // packages/ui-kit/views/settings/settings-accounts-exclusive-banner.js
 /** @type {PageObject} */ var SettingsAccountsUsage; // packages/ui-kit/views/settings/settings-accounts-usage.js
 /** @type {PageObject} */ var SettingsAccountsV2; // packages/ui-kit/views/settings/settings-accounts-v2.js
+/** @type {PageObject} */ var SettingsExperimental; // packages/ui-kit/views/settings/settings-experimental.js
 /** @type {PageObject} */ var StatusPill;
 /** @type {PageFunction} */ var supervisorChatBusy;
 /** @type {PageFunction} */ var supervisorScreenContext;

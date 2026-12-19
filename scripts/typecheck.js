@@ -503,6 +503,7 @@ const CHECKED = [
   'packages/ui-kit/views/settings/settings-accounts-exclusive.js',
   'packages/ui-kit/views/settings/settings-accounts-usage.js',
   'packages/ui-kit/views/settings/settings-accounts-v2.js',
+  'packages/ui-kit/views/settings/settings-experimental.js',
   'packages/ui-kit/views/settings/settings-release.js',
   'packages/ui-kit/workflow-tiles.js',
 ];
