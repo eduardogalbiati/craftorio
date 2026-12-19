@@ -9668,7 +9668,7 @@
   "run.pr_ci_passed": "CI aprovado",
   "run.pr_ci_draft": "Rascunho até o CI passar",
   "run.pr_ci_checks": "Verificando as mudanças",
-  "run.pr_gate_history": "A decisão e o parecer do Oráculo se referem à falha que pausou a execução.",
+  "run.pr_gate_history": "A decisão e o parecer do Oracle se referem à falha que pausou a execução.",
   "run.pr_ci_stale": "Não foi possível atualizar as verificações",
   "run.banner_green": "Tudo verde.",
   "run.banner_all_passed": "Verificações aprovadas",
