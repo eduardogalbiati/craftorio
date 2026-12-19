@@ -8,10 +8,12 @@
 // - During exclusive use (accounts:list's exclusiveUse, read when the flag is on, again on accounts:changed) Accounts v2
 //   is disabled with the reason written. The service refuses the change too (settings:set, channels/app.js): a window
 //   that did not hear of the exclusive use shows the refusal under the switch and puts it back on. Nothing turns it off
-//   when the exclusive use ends.
-// - A press saves at once, through settings:set with only that flag: meanwhile the switch is busy and takes no second
-//   press; a refusal shows the service's message and puts back the saved value. Agents & CLIs follows the flag at once
-//   (SettingsAccountsV2.apply), and another window through settings:changed.
+//   when the exclusive use ends; when its end time passes, accounts:list is read again (no event says it).
+// - A press saves at once, through settings:set with only that flag: meanwhile the switch is busy, the others wait, and
+//   none takes a press; a refusal shows the service's message and puts back the saved value. An answer older than a
+//   settings:changed heard meanwhile is not drawn. Agents & CLIs follows the flag at once (SettingsAccountsV2.apply), and
+//   another window through settings:changed.
+// - The strategy switches come from SettingsAccountsDistribution.strategyFlags(), the list that offers them.
 // - The note: runs in progress keep the value they started with (engine/run/accounts.js reads the flag once).
 // The heading and the container are settings-markup.js's (inside data-spage="advanced"); this file draws the rest.
 // window.SettingsExperimental:
@@ -21,30 +23,41 @@
 // disabled), settings-experimental-error (a refused change), settings-experimental-note.
 (function () {
   /** @typedef {{ id: string, key: string, label: string, help: string, beta: boolean }} Feature */
-  /** @type {Feature[]} */
-  const FEATURES = [
-    { id: 'accounts-v2', key: 'accountsV2', label: 'settings.experimental.accounts_v2', help: 'settings.experimental.accounts_v2_help', beta: false },
-    { id: 'alternating', key: 'accountsAlternating', label: 'settings.accounts_v2.dist.alternating', help: 'settings.accounts_v2.dist.alternating_help', beta: true },
-    { id: 'smart', key: 'accountsSmart', label: 'settings.accounts_v2.dist.smart', help: 'settings.accounts_v2.dist.smart_help', beta: true },
-  ];
   const MAIN = 'accountsV2';
+  const MAX_DELAY = 2 ** 31 - 1; // a timer longer than this runs at once
+  const AFTER_END_MS = 1000; // the service's clock may be a little behind (as settings-accounts-exclusive-banner.js)
 
-  const html = (/** @type {unknown} */ value) => String(value ?? '').replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+  // Accounts v2, then a switch per strategy a flag offers: the strategy→flag mapping is Distribution's, so the switch
+  // that saves a flag and the list that offers its strategy always agree
+  /** @returns {Feature[]} */
+  const features = () => [
+    { id: 'accounts-v2', key: MAIN, label: 'settings.experimental.accounts_v2', help: 'settings.experimental.accounts_v2_help', beta: false },
+    ...(window.SettingsAccountsDistribution?.strategyFlags() ?? []).map(({ value, flag }) => ({
+      id: value, key: flag, label: `settings.accounts_v2.dist.${value}`, help: `settings.accounts_v2.dist.${value}_help`, beta: true,
+    })),
+  ];
+
   const settings = () => (typeof state === 'object' && state.settings) || {};
+  const v2On = () => window.SettingsAccountsV2?.enabled() === true;
   const body = () => /** @type {HTMLElement | null} */ (document.querySelector('#set-experimental-body'));
 
   /** @type {{ key: string, value: boolean } | null} the change being saved, drawn meanwhile */
   let pending = null;
   /** @type {{ key: string, message: string } | null} the last change the service refused */
   let refused = null;
-  let exclusive = false;
+  /** @type {{ until?: string | null } | null} the exclusive use accounts:list last told of */
+  let exclusive = null;
   let asked = 0;
+  let changes = 0; // settings:changed heard: a save's answer older than one of them is not drawn
+  /** @type {ReturnType<typeof setTimeout> | null} */
+  let timer = null;
+  let armedFor = '';
 
   const valueOf = (/** @type {Feature} */ f) => (pending?.key === f.key ? pending.value : settings()[f.key] === true);
 
   // Why a switch cannot be pressed now (a catalog key), or null
   function reasonOf(/** @type {Feature} */ f) {
-    const on = settings()[MAIN] === true;
+    const on = v2On();
     if (f.key === MAIN) return on && exclusive ? 'settings.experimental.locked_exclusive' : null;
     return on ? null : 'settings.experimental.needs_v2';
   }
@@ -52,14 +65,14 @@
   function rowHtml(/** @type {Feature} */ f) {
     const reason = reasonOf(f);
     const busy = pending?.key === f.key;
-    const disabled = !!reason || busy;
+    const disabled = !!reason || !!pending; // one change at a time: the other switches wait for the answer
     const beta = f.beta ? `<span class="badge set-exp-beta" data-testid="settings-experimental-beta">${t('settings.accounts_v2.dist.beta')}</span>` : '';
     const why = reason ? `<span class="set-exp-reason${f.key === MAIN ? ' warn' : ''}" data-testid="settings-experimental-reason-${f.id}">${t(reason)}</span>` : '';
-    const error = refused?.key === f.key ? `<span class="error set-exp-error" role="alert" data-testid="settings-experimental-error">${html(refused.message)}</span>` : '';
+    const error = refused?.key === f.key ? `<span class="error set-exp-error" role="alert" data-testid="settings-experimental-error">${esc(refused.message)}</span>` : '';
     return `
       <label class="s-row" data-exp-row="${f.id}"${busy ? ' aria-busy="true"' : ''}>
         <span class="s-label"><span class="set-exp-name"><b>${t(f.label)}</b>${beta}</span><span>${t(f.help)}</span>${why}${error}</span>
-        <span class="switch"><input type="checkbox" data-exp-key="${f.key}" data-testid="settings-experimental-${f.id}" aria-label="${html(t(f.label))}"${valueOf(f) ? ' checked' : ''}${disabled ? ' disabled' : ''} /><span></span></span>
+        <span class="switch"><input type="checkbox" data-exp-key="${f.key}" data-testid="settings-experimental-${f.id}" aria-label="${esc(t(f.label))}"${valueOf(f) ? ' checked' : ''}${disabled ? ' disabled' : ''} /><span></span></span>
       </label>`;
   }
 
@@ -68,10 +81,11 @@
     if (!el) return;
     const focused = /** @type {HTMLElement | null} */ (document.activeElement);
     const refocus = focused && el.contains(focused) ? focused.dataset?.testid : null;
-    el.innerHTML = `<div class="s-group">${FEATURES.map(rowHtml).join('')}</div>
+    const list = features();
+    el.innerHTML = `<div class="s-group">${list.map(rowHtml).join('')}</div>
       <p class="muted small set-exp-note" data-testid="settings-experimental-note">${t('settings.experimental.note')}</p>`;
     el.querySelectorAll('input[data-exp-key]').forEach((input) => {
-      const f = FEATURES.find((x) => x.key === /** @type {HTMLElement} */ (input).dataset.expKey);
+      const f = list.find((x) => x.key === /** @type {HTMLElement} */ (input).dataset.expKey);
       if (f) input.addEventListener('change', () => save(f, /** @type {HTMLInputElement} */ (input).checked));
     });
     if (refocus) /** @type {HTMLElement | null} */ (el.querySelector(`[data-testid="${refocus}"]`))?.focus({ preventScroll: true });
@@ -81,10 +95,12 @@
     if (pending) { paint(); return; } // one change at a time: the press is undone
     pending = { key: f.key, value };
     refused = null;
+    const heard = changes;
     paint();
     try {
       const next = await api.setSettings({ [f.key]: value });
-      if (next && typeof next === 'object') state.settings = next;
+      // a settings:changed heard meanwhile is newer than this answer, or the same: state.settings already holds it
+      if (next && typeof next === 'object' && heard === changes) state.settings = next;
     } catch (e) {
       refused = { key: f.key, message: errMsg(e) };
     }
@@ -94,11 +110,31 @@
     readExclusive();
   }
 
+  // When the exclusive use's end passes, accounts:list is read again (the service sends no accounts:changed then)
+  function arm() {
+    const until = exclusive?.until ?? '';
+    if (until === armedFor) return;
+    if (timer) clearTimeout(timer);
+    timer = null;
+    armedFor = until;
+    if (!until) return;
+    const delay = Math.min(MAX_DELAY, Math.max(0, Date.parse(until) - Date.now()) + AFTER_END_MS);
+    timer = setTimeout(() => { timer = null; armedFor = ''; readExclusive(); }, delay);
+  }
+
+  /** @param {{ until?: string | null } | null} now */
+  function setExclusive(now) {
+    const was = !!exclusive;
+    exclusive = now;
+    arm();
+    if (was !== !!now) paint();
+  }
+
   // Exclusive use, from accounts:list: only asked with Accounts v2 on (off, no accounts channel is called)
   async function readExclusive() {
-    if (settings()[MAIN] !== true) {
+    if (!v2On()) {
       asked++;
-      if (exclusive) { exclusive = false; paint(); }
+      setExclusive(null);
       return;
     }
     const mine = ++asked;
@@ -106,8 +142,7 @@
     let answer = null;
     try { answer = await api.listAccounts(); } catch { return; }
     if (mine !== asked || !answer?.ok) return;
-    const now = !!answer.exclusiveUse;
-    if (now !== exclusive) { exclusive = now; paint(); }
+    setExclusive(answer.exclusiveUse || null);
   }
 
   function render() {
@@ -116,7 +151,8 @@
   }
 
   function start() {
-    api.onSettingsChanged?.(() => render()); // interface-language.js has put the new settings in state.settings
+    // interface-language.js has put the new settings in state.settings
+    api.onSettingsChanged?.(() => { changes++; render(); });
     api.onAccountsChanged?.(() => readExclusive());
     render();
   }

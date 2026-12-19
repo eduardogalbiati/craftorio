@@ -32,10 +32,14 @@ skips a step or a gate.
 
 **Turn Accounts v2 on or off** (#931). Settings › Advanced › Experimental features has three switches,
 all off at first: **Accounts v2**, and the two strategies it offers, **Alternating** and **Smart** (Beta,
-disabled while Accounts v2 is off). Turning Accounts v2 on brings the accounts you already had into
-Agents and accounts, with no restart; turning it off brings Agents & CLIs back, and the accounts and the
-distribution you set stay saved for the next time. It cannot be turned off while an account is in
-exclusive use: end the exclusive use first. A run already in progress keeps the value it started with.
+disabled while Accounts v2 is off).
+
+Turning Accounts v2 on brings the accounts you already had into Agents and accounts, with no restart.
+Turning it off brings Agents & CLIs back; the accounts and the distribution you set stay saved for the
+next time.
+
+Accounts v2 cannot be turned off while an account is in exclusive use: end the exclusive use first. A run
+already in progress keeps the value it started with.
 
 **Add an account and sign in** (#920). With Accounts v2 on, Settings › Agents and accounts has **Add
 account**: choose the provider and the connection type, give it a name, then **Add and sign in**. The

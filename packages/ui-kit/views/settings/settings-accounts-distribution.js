@@ -30,6 +30,7 @@
 // window.SettingsAccountsDistribution:
 //   panelHtml(), bind(panel)   the tab's content, with its live region already there, and its listeners
 //   offered()                  the strategies the flags offer
+//   strategyFlags()            [{ value, flag }]: each strategy a flag offers, with its flag (settings-experimental.js's switches)
 //   strategyName(list)         the name of the strategy in force, which the exclusive use banner says suspended
 //   paint(list, forecast)      the page was drawn: follows the list, the forecast { next, failed } and the interface language
 //   close()                    drops the drag, the dialog and the changes not sent yet
@@ -311,6 +312,8 @@
 
   const isOffered = (/** @type {[string, string, string, string | null]} */ [, , , flag]) => !flag || state.settings?.[flag] === true;
   const offered = () => STRATEGIES.filter(isOffered).map(([value]) => value);
+  // #931: the strategies a flag offers, with that flag; Settings › Advanced draws a switch for each
+  const strategyFlags = () => STRATEGIES.flatMap(([value, , , flag]) => (flag ? [{ value, flag }] : []));
 
   const strategyHtml = (/** @type {List} */ list) => `<div class="acv2-head"><div class="acv2-head-title"><h3 id="acv2-dist-title">${say('dist.title')}</h3><span class="muted small">${say(isFrozen(list) ? 'dist.title_help_frozen' : 'dist.title_help')}</span></div></div>
     <div class="acv2-strategies" role="radiogroup" aria-labelledby="acv2-dist-title" data-testid="accounts-v2-dist-strategy">${STRATEGIES.filter(isOffered).map(([value, testid, look, flag]) => `
@@ -787,6 +790,7 @@
     offered,
     paint,
     panelHtml,
+    strategyFlags,
     strategyName,
   };
 })();
