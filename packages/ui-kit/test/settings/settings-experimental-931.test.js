@@ -40,12 +40,47 @@ const words = (el) => (el.childNodes.length ? Array.from(el.childNodes).map(word
 const leaves = (el) => (el.childNodes.length ? Array.from(el.childNodes).flatMap(leaves) : [String(el.textContent || '').replace(/\s+/g, ' ').trim()]).filter(Boolean);
 const settle = (n = 30) => harness().settle(n);
 
+// The page's own clock, run inside the page before its scripts (as settings-accounts-exclusive-928.test.js does): its Date
+// and its timers longer than 1 s follow `offset`; advance(ms) moves it and runs what fell due. Shorter timers stay real.
+const CLOCK = `(() => {
+  const RealDate = Date;
+  const realTimeout = window.setTimeout;
+  const realClear = window.clearTimeout;
+  const clock = { offset: 0, seq: 0, timers: [] };
+  const now = () => RealDate.now() + clock.offset;
+  class PageDate extends RealDate {
+    constructor(...args) { if (args.length) super(...args); else super(now()); }
+    static now() { return now(); }
+  }
+  window.Date = PageDate;
+  const drop = (id) => { clock.timers = clock.timers.filter((t) => t.id !== id); };
+  window.setTimeout = (fn, ms = 0, ...args) => {
+    if (Number(ms) <= 1000) return realTimeout(fn, ms, ...args);
+    const id = ++clock.seq;
+    clock.timers.push({ id, at: now() + Number(ms), fn: () => fn(...args) });
+    return id;
+  };
+  window.clearTimeout = (id) => (typeof id === 'number' ? drop(id) : realClear(id));
+  clock.pending = () => clock.timers.length;
+  clock.advance = (ms) => {
+    clock.offset += ms;
+    for (;;) {
+      const due = clock.timers.filter((t) => t.at <= now()).sort((x, y) => x.at - y.at)[0];
+      if (!due) break;
+      drop(due.id);
+      try { due.fn(); } catch { /* another screen's timer */ }
+    }
+  };
+  return clock;
+})()`;
+
 // The page with Settings › Advanced open. saved: the saved settings; exclusive: what accounts:list says of exclusive use;
-// answer: replaces what settings:set does (a function of the patch)
-async function open({ saved: own = {}, exclusive = null, answer = null, lang = 'en' } = {}) {
+// answer: replaces what settings:set does (a function of the patch); clock: the page runs on CLOCK (s.clock)
+async function open({ saved: own = {}, exclusive = null, answer = null, lang = 'en', clock: withClock = false } = {}) {
   const { loadPage } = harness();
   const saved = { setupDone: true, ...own };
   let page;
+  let clock = null;
   const tell = (next) => { for (const fn of page.handlers.onSettingsChanged || []) fn(structuredClone(next)); };
   const engine = {
     saved,
@@ -67,6 +102,7 @@ async function open({ saved: own = {}, exclusive = null, answer = null, lang = '
       listAccounts: async () => structuredClone({ ok: true, revision: 1, exclusiveUse: engine.exclusive, waiting: [], accounts: [], connectionTypes: [], distribution: { strategy: 'priority', strategyInForce: 'priority', order: [] } }),
       nextRunAccount: async () => ({ ok: true, next: null }),
     },
+    ...(withClock ? { afterScript: (_src, { run }) => { clock ??= run(CLOCK); } } : {}),
   });
   if (lang !== 'en') { page.run(`InterfaceLanguage.apply({ language: { interface: '${lang}' } })`); await settle(); }
   page.sandbox.Settings.open('advanced', {});
@@ -75,7 +111,7 @@ async function open({ saved: own = {}, exclusive = null, answer = null, lang = '
   const byId = (id) => Array.from(doc.querySelectorAll(`[data-testid="${id}"]`)).find(shown) || null;
   const must = (id) => { const el = byId(id); assert.equal(!!el, true, `[data-testid="${id}"] is shown`); return el; };
   const s = {
-    page, engine, doc,
+    page, engine, doc, clock,
     group: () => must('settings-experimental'),
     has: (id) => !!byId(id),
     part: must,
@@ -160,6 +196,35 @@ test('#931 exclusive use that ends with Advanced open makes Accounts v2 changeab
   for (const fn of s.page.handlers.onAccountsChanged || []) fn({});
   await settle();
   assert.deepEqual([before, s.switch('accounts-v2').checked, s.switch('accounts-v2').disabled, !!s.reason('accounts-v2')], [[true, true], true, false, false]);
+});
+
+test('#931 when the end of exclusive use passes with no event, the page reads accounts:list again and unlocks Accounts v2', async () => {
+  // the service ends exclusive use at its end time without telling the windows (no accounts:changed)
+  const until = new Date(Date.now() + 30000).toISOString();
+  const s = await open({ saved: { accountsV2: true }, exclusive: { accountId: 'a', since: '2030-01-10T15:00:00.000Z', until }, clock: true });
+  const before = [s.switch('accounts-v2').disabled, !!s.reason('accounts-v2')];
+  s.engine.exclusive = null;
+  s.clock.advance(10000);
+  await settle();
+  const early = [s.switch('accounts-v2').disabled, !!s.reason('accounts-v2')];
+  s.clock.advance(25000);
+  await settle();
+  assert.deepEqual(
+    [before, early, s.switch('accounts-v2').checked, s.switch('accounts-v2').disabled, !!s.reason('accounts-v2'), s.sent()],
+    [[true, true], [true, true], true, false, false, []],
+  );
+});
+
+test('#931 when the end passes but accounts:list still says exclusive use, Accounts v2 stays locked: the page never decides from its clock', async () => {
+  const until = new Date(Date.now() + 30000).toISOString();
+  const s = await open({ saved: { accountsV2: true }, exclusive: { accountId: 'a', since: '2030-01-10T15:00:00.000Z', until }, clock: true });
+  const asked = s.page.callsTo('listAccounts').length;
+  s.clock.advance(35000);
+  await settle();
+  assert.deepEqual(
+    [s.page.callsTo('listAccounts').length > asked, s.switch('accounts-v2').disabled, !!s.reason('accounts-v2')],
+    [true, true, true],
+  );
 });
 
 // ---- saving --------------------------------------------------------------------------------------------------------

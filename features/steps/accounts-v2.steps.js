@@ -203,10 +203,18 @@ Then('Agents and accounts has the tabs {string}, with {string} open', async ({ e
 });
 
 // a table with no `state` column checks the names only (#931: accounts just imported, whose state the check of each
-// folder decides)
+// folder decides). The import also adds a "System default" account per CLI signed in on its default folder
+// (domains/accounts/import.js): the launch isolates HOME, but a CLI folder variable of this machine (CLAUDE_CONFIG_DIR,
+// CODEX_HOME) reaches the app, so those rows are left out of a names-only table.
+const SYSTEM_DEFAULT = 'System default';
 Then('the accounts list reads, top to bottom:', async ({ e2e }, table) => {
   const rows = visibleTestId(e2e.window, 'accounts-v2-row');
   const expected = table.hashes();
+  if (expected.length && !('state' in expected[0])) {
+    const names = async () => (await rows.getByTestId('accounts-v2-name').allTextContents()).map((n) => n.trim()).filter((n) => n !== SYSTEM_DEFAULT);
+    await expect.poll(names, { timeout: LOAD_TIMEOUT }).toEqual(expected.map((r) => r.account));
+    return;
+  }
   await expect(rows.getByTestId('accounts-v2-name')).toHaveText(expected.map((r) => r.account), { timeout: LOAD_TIMEOUT });
   if (expected.length && 'state' in expected[0]) await expect(rows.getByTestId('accounts-v2-state')).toHaveText(expected.map((r) => r.state));
 });
