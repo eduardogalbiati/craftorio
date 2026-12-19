@@ -49,3 +49,16 @@ test('#940 the skills that define an issue require the technical heading the ref
     assert.ok(text.includes('## Technical part') && text.includes('## Parte técnica'), name);
   }
 });
+
+test('external proof in the issue-writing template stays outside the roadmap checklist', () => {
+  const { parentTasks } = require('../../domains/po/po-split');
+  const skill = fs.readFileSync(path.join(WORKFLOWS, '..', 'skills/issue-writing/SKILL.md'), 'utf8');
+  const sample = skill.match(/^## Tasks$[\s\S]*?(?=^## Depends on)/m)?.[0];
+  assert.ok(sample);
+  const split = sample.indexOf('## External validation');
+  assert.ok(split > 0);
+  const tasks = parentTasks(sample.slice(0, split));
+  assert.ok(tasks.length > 0);
+  assert.deepEqual(parentTasks(sample), tasks);
+  assert.deepEqual(parentTasks(sample + '\nOwner records live scores before release.\n## Tasks\n- [ ] Keep deterministic coverage.').map(t => t.text).slice(-1), ['Keep deterministic coverage.']);
+});

@@ -82,7 +82,7 @@ folder (`repo_read` on the app's project, or `seed_status`) when you need a deta
   (#168); "Cannot find module" only in the project's clone = a stale install there; merged locally
   but not pushed = the issues stay open until the owner pushes.
 
-<!-- skill: issue-writing sha256:a0f493c51694 -->
+<!-- skill: issue-writing sha256:d6e4a5fe70a6 -->
 ## issue-writing (issues someone else can finish)
 
 - Spend the tokens when writing: what is not settled in the issue comes back as a review round, a
@@ -106,14 +106,19 @@ folder (`repo_read` on the app's project, or `seed_status`) when you need a deta
 - For signed plans, summarize the effect of each applicable signed decision, citing the document
   and decision ID or section. Preserve identifiers, values and engine-read sections across
   languages. Keep optional suggestions outside the acceptance criteria.
+- Verify incident causes against the terminal event and failing step. Counters alone cannot
+  establish a cause. Omit sensitive details and unverified metrics.
+- Check workflow capabilities before filing or refining. Keep executable tests and instrumentation in Tasks.
+  Record live checks outside its permissions under External validation with owner, deadline, evidence
+  and release decision. Keep mandatory release checks mandatory.
 - Body: a product part first (who is affected, what they see today and after, why it matters, no
   file names), the evidence, the decisions verbatim (`**Decision (who, date): …**`), then
   `## Technical part` (`## Parte técnica` in Portuguese, no other heading: a refresh replaces the
   issue from there; the cause confirmed, side effects, what must not change), `## Expected files` (full paths,
   one per line, the path first, `(new)` for a file to create; a path named only in a line's
   description is context; the city's impact preview and the roadmap read it, #429), `## Tasks` (a
-  bold lead and one verifiable criterion each, an "Unchanged" task, named tests, docs, a measure
-  task when a gain is claimed), `## Assumptions` (`## Suposições` in Portuguese: what an unattended
+  bold lead and one verifiable criterion each, an "Unchanged" task, named tests, docs, executable
+  measurements), an External validation section when proof requires a different environment, `## Assumptions` (`## Suposições` in Portuguese: what an unattended
   agent assumed, one list item each), the dependency links, `Related: #n`, and the closing line
   "Refined against the code on <date> (<base> <sha>)" — the issue's freshness stamp.
 - A translation catalog's line under `## Expected files` declares its keys right after the paths

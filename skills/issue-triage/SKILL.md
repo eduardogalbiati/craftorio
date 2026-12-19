@@ -24,7 +24,9 @@ than the minutes this triage takes.
 - **Follow the call to the real cause**: from what the person sees to the function that produces
   it. The screen that shows a title is often not the module that builds it.
 - When the project records runs (a `runs/` folder, logs), quote the run id, the error text, the
-  time or the tokens of a real case. A small real timeline beats a paragraph.
+  time or the tokens of a relevant case only when verified. A history counter (including a merge
+  conflict count) is not a failure reason. Verify the terminal event and failing step before
+  attributing a cause. Omit unrelated attempts and unverified measurements from the draft.
 
 ## 2. Files likely to change
 

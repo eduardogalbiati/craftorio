@@ -110,6 +110,10 @@ prefixes, no trailing period, no document prefixes ("Plan:", "Intent:").
 - [ ] **Docs**: <README/docs sections that change>, when user-facing or architectural.
       With a product-wide decision line: "record the decision in <the repository's decisions log>".
 
+## External validation   ← only for proof outside the assigned workflow
+
+<Plain prose. Owner, deadline, scenario, expected outcome, evidence and decision. No task boxes.>
+
 ## Depends on   ← only when it must wait for another issue
 
 - #<n>
@@ -210,9 +214,28 @@ suggestions that do not block delivery.
   ("e.g. a `wait:` block or a built-in step type") and leave the choice open.
 - **Name the tests**: the existing test file to extend or the new one, and the case it proves.
   Count the tests that assume today's behaviour and must change.
-- Include a **measure** task when the issue claims a gain (tokens, time, cost): before/after on
-  one real case.
-- Order tasks by dependency; the last ones are tests, docs and measurement.
+- **Verify incident evidence.** Check cause and measurements against the specific run and step.
+  Keep attempts separate. If sources disagree, state what is unconfirmed. Never infer a failure
+  cause from a summary alone, or attribute a whole run's cost to a single step. Do not copy
+  historical incidents from earlier drafts. A merge conflict count may come from a test file
+  name. Only cite a cause with the terminal event and the failing step as evidence.
+- **Keep issues shareable.** Exclude private machine paths, account identifiers, credentials
+  and raw logs. Use project-relative paths and the minimum sanitized evidence needed.
+- **Check feasibility before filing or refining.** For each task, check the assigned workflow's
+  permissions, tools and environment. Keep implementation, deterministic tests, instrumentation
+  and reproducible fixtures in Tasks. Never ask a simulation-only agent to start a real run,
+  call a live provider, use production credentials or bypass a safeguard.
+- **Separate external validation.** If proof requires an unavailable environment, a live model,
+  human approval or a deployed release, put the proof in a separate "External validation" section
+  after Tasks, in plain prose without checkboxes or task IDs. State who validates, when it is due,
+  the scenario, expected result, evidence to retain and what decision it gates. Preserve mandatory
+  release checks and signed decisions. Do not defer work the assigned workflow can perform.
+- **Measure claimed gains.** Include reproducible measurement steps and baseline data when
+  available. Require a real before/after comparison only where it can run. Otherwise describe it
+  under External validation and keep the measurement tooling in Tasks. Label simulated evidence.
+- On refresh, replace superseded criteria throughout the draft, including duplicates. Preserve
+  scope. Flag conflicting owner decisions for resolution instead of silently relaxing them.
+- Order executable tasks by dependency, ending with tests, docs and applicable measurements.
 - A **product-wide "Decision (owner)" line** (a rule for the whole product, not one screen's
   layout) gets a Docs task "record the decision in <the repository's decisions log>" (date, decision,
   why, issue; newest first), so the run that implements the issue adds the entry, or replaces the
