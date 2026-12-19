@@ -47,7 +47,11 @@ function conflictsOf(runDir) {
   const files = new Set();
   for (const e of readEvents(runDir)) {
     const msg = e.type === 'log' ? e.message : e.type === 'workflow.finished' ? e.error : null;
+    // Test logs may list paths such as test/merge-conflict.test.js. Check the message
+    // without filenames, then extract paths from the original Git diagnostic.
     if (!msg || !/conflict/i.test(msg)) continue;
+    const prose = String(msg).replace(/[\w@./-]+\.[a-z0-9]{1,12}\b/gi, ' ');
+    if (!/\bconflicts?\b/i.test(prose)) continue;
     messages.push(clip(msg, 200));
     // git's conflict kinds, "(modify/delete)", and the branches in "modified in run/x" are not paths
     const text = String(msg).replace(/\([^)]*\)/g, ' ').replace(/\b(deleted|modified|renamed) in\s+\S+/gi, '$1 in');
