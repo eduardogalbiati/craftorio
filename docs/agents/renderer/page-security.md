@@ -5,6 +5,9 @@ No bundler, a window that never navigates, sanitized HTML without forms, the IPC
 - Plain HTML/CSS/JS, no bundler. Libraries loaded with `<script src="../../node_modules/...">`
   (UMD): xterm, addon-fit, marked, DOMPurify. Sandboxed: no Node, only `window.api` (`apps/desktop/host/preload.js`,
   or `api-http.js` over the engine server; a test keeps their method lists equal).
+- **Tailwind is a generator, not a bundler** (#872): `scripts/build-tailwind.js` writes one static,
+  committed stylesheet (`packages/ui-kit/tailwind/tailwind.css`) at build time; no CDN and no runtime
+  JIT, so the CSP stays `script-src 'self'` ([tailwind.md](tailwind.md)).
 - **The window never navigates** (#466, `apps/desktop/host/window-guards.js` on the main, Agents and connection
   windows): every `will-navigate` is prevented (http(s) goes to the browser), `window.open` is
   denied, no webview attaches (a page's own `location.reload` too: the desktop restarts through

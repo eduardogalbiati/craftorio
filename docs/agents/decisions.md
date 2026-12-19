@@ -34,6 +34,16 @@ own `decisions.tsv`). Dates are the issue's (or the owner session's) date.
   and a proposal were the same diagnosis twice, and the onboarding marked every finding as sent
   before the owner saw it.
 
+- **2026-12-14** (#872): the renderer moves to Tailwind v4, screen by screen. Tailwind is a
+  generator only (`scripts/build-tailwind.js`, no bundler, CDN or runtime JIT): one static
+  `packages/ui-kit/tailwind/tailwind.css`, committed and rebuilt by `prestart`/`prebuild`, its theme
+  mapped to the `:root` tokens of `style.css`, breakpoints md 1100 / nav 1200 / lg 1366 / xl 1600.
+  No prefix: a colliding app class is never generated (`@source not inline`) and is renamed when
+  its screen migrates; Preflight stays off until the last phase; shared patterns are `@apply`
+  classes in `tailwind/components.css`, everything else utilities in the markup; no new `.css`
+  under `fronts/*/views/`. Why: ~40 per-screen breakpoints in 64 stylesheets kept breaking the
+  layout at the window's minimum size (#868, #518, #514). Details: [renderer/tailwind.md](renderer/tailwind.md).
+
 - **2026-12-13** (#410, PR #770): opening another run in Details selects Overview, replacing
   the Artifacts default, because progress and consumption are useful before any files exist.
   Keep the selected tab for the same run.
@@ -248,7 +258,7 @@ own `decisions.tsv`). Dates are the issue's (or the owner session's) date.
   plan's Progress table, checked simulated only (`CRAFTORIO_SIMULATION_ONLY=1`, the mock provider,
   `npm run screenshot`), no real model call. Why: the first project is the first impression, and
   nothing costs money nor fails silently in it. Spec and plan: `craftorio-docs intents/2026-10-31-first-project-onboarding/`.
-- **2026-10-26** (#567, 12-Factor Agents factor 7): agents stay unattended (skills record an
+  (2026-10-26, #567, 12-Factor Agents factor 7, folded here to keep the log short) Agents stay unattended (skills record an
   assumption or a default), with one exception beside Grill me: the agent of a step that opts in
   with `ask_human: true` may answer `needs_human: { question, options, default }`, which pauses the
   run at a `kind: decision` gate of its step; the answer comes back to its next turn as

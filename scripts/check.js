@@ -14,7 +14,9 @@
 // scripts/front-modules.js), a screen module and its E2E suites agreeing on files (#248, scripts/e2e-screens.js), every new front test file in its module's test folder, the root ones
 // frozen in a shrinking list (#506, scripts/front-test-folders.js) and the typecheck (the
 // ratchet, with the rule for new files and the silenced lines of #52, and the checker), and no screen drawing its own
-// inline <svg> icon outside the kit's icons.js (#503, scripts/inline-icons.js). Since #654 the house rules
+// inline <svg> icon outside the kit's icons.js (#503, scripts/inline-icons.js), the Tailwind stylesheet current,
+// with no utility named like an app class, no class name concatenated in a migrated file and no new
+// screen .css (#872, scripts/tailwind-classes.js). Since #654 the house rules
 // that lived only as tests run here too, with the code their tests import: no page focus() without
 // { preventScroll: true } (#208, scripts/focus-scroll.js) and no platform literal outside the platform
 // adapters (#351, scripts/platform-literals.js), the bundled human gates' shape (#438,
@@ -59,6 +61,7 @@ const { checkModuleContracts } = require('./module-contracts');
 const { checkModuleCycle } = require('./module-cycle');
 const { checkPlatformLiterals } = require('./platform-literals');
 const { checkRunModules } = require('./run-modules');
+const { checkTailwind } = require('./tailwind-classes');
 const { checkTestFixtures } = require('./test-fixture-rule');
 const { checkTestOwners } = require('./test-owner-rule');
 const {
@@ -110,6 +113,7 @@ const RULES = [
   ['front-modules', (root) => checkFrontModules(root).map((p) => p.message)],
   ['front-test-folders', (root) => checkFrontTestFolders(root).map((p) => p.message)],
   ['inline-icons', (root) => checkInlineIcons(root).map((p) => p.message)],
+  ['tailwind', async (root) => (await checkTailwind(root)).map((p) => p.message)],
   ['focus-scroll', (root) => checkFocusScroll(root).map((p) => p.message)],
   ['platform-literals', (root) => checkPlatformLiterals(root).map((p) => p.message)],
   ['gate-templates', (root) => checkGateTemplates(root).map((p) => p.message)],

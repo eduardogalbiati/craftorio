@@ -54,7 +54,11 @@ In this app:
   (label above the control, `.hint` for the help line, `.row` for a pair); `.s-group`/`.s-row` for
   settings-like lists; `.switch` and `.check` for flags; `.seg` (`.sm`) for a small set of choices;
   `.empty-state`; the standard `select` / `input[type=text]` styles (their focus is on the control).
-- **Class names are per screen**: every stylesheet is global and `index.html` loads them in a
+- **New styling is Tailwind** (#872, [tailwind.md](tailwind.md)): utilities in the markup with the
+  tokens' names (`bg-panel`, `text-muted`, `border-border`) and the app's breakpoints (`md` 1100,
+  `nav` 1200, `lg` 1366, `xl` 1600); a pattern repeated across screens is an `@apply` class in
+  `packages/ui-kit/tailwind/components.css`; no new `.css` under `fronts/*/views/` (a check).
+- **Class names are per screen** (the stylesheets not yet migrated): every stylesheet is global and `index.html` loads them in a
   generated order, so a screen's own classes carry its prefix and no other screen reuses them. The
   robot containers in particular: `ag-robot` is the Agents screen's 280px editor preview
   (`views/agents/agents.css`), the Analytics Agents tab's 44px card robot is `an-robot`

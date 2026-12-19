@@ -23,6 +23,8 @@ asks for a behaviour the task did not ask for (a suggestion at most).
 
 - **Reuse the shared components** before writing new ones: the project's docs name them (its
   agent instructions, the design system, the shared stylesheet or component folder). Copy the markup of a screen that already uses them.
+- **Utility classes** (Tailwind) where the project uses them: in the markup, a repeated pattern as
+  one `@apply` class, no new stylesheet per screen.
 - **Icons come only from the kit**: the project's own icon set (this orchestrator's ui-kit
   `icons.js`, Lucide icons: its agent instructions say how), the same action with the same icon
   on every screen; no inline `<svg>` icon where the kit has one.

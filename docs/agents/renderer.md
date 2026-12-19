@@ -20,5 +20,6 @@ Read this before changing anything in the UI: the UI kit (`packages/ui-kit/`), a
 - [The Run screen: artifacts, tabs, gates and diffs](renderer/run-screen.md): Artifact previews and the image viewer, the Run screen's tabs, the gate layout, the diff viewer and the expanded run row.
 - [Run state and opening a run](renderer/run-state.md): Where a run's state comes from, run titles and PRs, and how every way of opening a run reaches the run view.
 - [Screens, Setup and the screen folders](renderer/screens-and-setup.md): The views, the first-run Setup dialog and one folder per screen (the sidebar, adding a screen).
+- [Tailwind: how a screen is styled](renderer/tailwind.md): The generated Tailwind stylesheet, its theme and breakpoints, the collision list, dynamic class names and the visual check (#872).
 - [UI conventions](renderer/ui-conventions.md): The skills that set the UI rules, long text in cards, how a screen is built and reviewed, and this app's controls.
 - [UI patterns: alerts, toasts, menus and the Roadmap](renderer/ui-patterns.md): Page alerts, toasts with an action, ⋮ menus, the roadmap card and releases, and how to check a screen change.
