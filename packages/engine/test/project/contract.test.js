@@ -51,6 +51,7 @@ test('#178 the project entry keeps its contract', async (t) => {
     // #582: a whole module, checked against its declared type (each export of the file)
     projectSaysTurn: {},
     readManifest: { args: [repo] },
+    keepInstallFailure: { args: [projects, 'demo', true] },
     readProject: { args: [projects, 'demo'] },
     readProjectGrades: { args: [ws, 'demo', { now: new Date() }] },
     // #601: a whole module, checked against its declared type (each export of the file)

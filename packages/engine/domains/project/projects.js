@@ -40,6 +40,11 @@
 // pushed to the folder. A repository without a commit that had a platform origin keeps it: the copy's origin is `repo`.
 // #197: readUpstreamStatus(folder, base), a fork's facts (behind / ahead of upstream/<base>, last sync) the
 // Projects screen and the project page show with Sync with the original (workflows/sync-fork.yaml).
+// #1017: a clone (or a folder's copy) that fails, and one interrupted (a `cloning` record read with no job), is
+// recorded here once as project.clone.failed (@craftorio/shared/event-record), with no run, its cause masked
+// (safeUrl) and onboarding:retry as its action; a retry that fails again records nothing more, one that works
+// closes it (project.clone.completed), and removeProject closes all the import's records (project.import.removed).
+// `importSubject(id)`: the subject those records share (the onboarding's install records use it too).
 
 const fs = require('fs');
 const path = require('path');
@@ -58,6 +63,8 @@ const { insideFolder } = require('../machine/platform-paths');
 const { childEnv, PLATFORM_CLIS } = require('../../engine/child-env');
 const { cleanConfig } = require('../local/local-preview');
 const { simulationOnly } = require('../../engine/simulation');
+const { safeUrl } = require('../../engine/push-access');
+const { recordEvent, recordFailure } = require('@craftorio/shared/event-record');
 // #486: without a given default, the first checked development (solo, team or build) workflow;
 // #790 / #791: the default's order and the kinds' (shared with the screens)
 const {
@@ -107,6 +114,35 @@ const jobs = new Map();
 const jobKey = (dir, id) => path.resolve(metaFile(dir, id));
 const INTERRUPTED = 'The clone was interrupted before it ended.';
 
+// Persist cloneFailed across restarts so retries do not reopen the same failure.
+/** #1017: the subject every record of a project's import shares (clone, install, removal). @param {string} id */
+const importSubject = (id) => `project-import:${id}`;
+
+function recordCloneFailure(dir, id, saved, error, cause) {
+  if (saved.cloneFailed === true) return true;
+  try {
+    patchMeta(dir, id, { cloneFailed: true });
+  } catch (err) {
+    recordFailure(err, { name: 'project.clone.marker_failed', module: 'project', scope: { projectId: id } });
+    return false;
+  }
+  recordFailure(error, {
+    name: 'project.clone.failed',
+    module: 'project',
+    scope: { projectId: id },
+    cause: safeUrl(cause),
+    correlation: { subject: importSubject(id) },
+    actions: [{ channel: 'onboarding:retry', params: { projectId: id } }],
+  });
+  return true;
+}
+
+// A successful retry also closes records created before cloneFailed existed.
+function closeCloneFailure(id, open, retry) {
+  if (!open && !retry) return;
+  recordEvent({ kind: 'success', name: 'project.clone.completed', module: 'project', scope: { projectId: id }, correlation: { subject: importSubject(id) } });
+}
+
 /**
  * A saved project (its <id>.json) with its id, its status and whether its folder exists and is a git checkout.
  * @param {string} dir the workspace's projects folder
@@ -115,10 +151,16 @@ const INTERRUPTED = 'The clone was interrupted before it ended.';
  * @returns {any} the record plus { id: string, status: string, exists: boolean, isGit: boolean }
  */
 function readProject(dir, id) {
+  return readRecord(dir, id, true);
+}
+
+// readProject's body; #1017: `record` false for the record updateProject answers (a write, not a reading)
+function readRecord(dir, id, record) {
   const p = JSON.parse(fs.readFileSync(metaFile(dir, id), 'utf8'));
   const orphan = p.status === 'cloning' && !jobs.has(jobKey(dir, id));
   const status = orphan ? 'failed' : (p.status || 'ready');
-  return { ...p, id, status, ...(orphan ? { cloneError: p.cloneError || INTERRUPTED } : {}), exists: isDir(p.folder), isGit: isDir(path.join(p.folder || '', '.git')), active: isActive(p) };
+  const marked = orphan && record && recordCloneFailure(dir, id, p, new Error(p.cloneError || INTERRUPTED), p.cloneError || INTERRUPTED);
+  return { ...p, id, ...(marked ? { cloneFailed: true } : {}), status, ...(orphan ? { cloneError: p.cloneError || INTERRUPTED } : {}), exists: isDir(p.folder), isGit: isDir(path.join(p.folder || '', '.git')), active: isActive(p) };
 }
 
 /** #599: a project is active (runs, roadmap and triggers start on it) once its onboarding is finished; one without
@@ -158,6 +200,10 @@ const keepActive = (dir, id) => patchMeta(dir, id, { keptActive: true });
  */
 const keepProbeState = (dir, id, state) => patchMeta(dir, id, { probeState: state });
 
+/** #1017: the import's install failed and its record is open (`installFailed`, read after a restart too); not an
+ * updateProject field. @param {string} dir @param {string} id @param {boolean} failed */
+const keepInstallFailure = (dir, id, failed) => patchMeta(dir, id, { installFailed: failed ? true : null });
+
 // #639: merges `patch` into the saved record (keeps what an edit changed meanwhile); null fields are dropped
 function patchMeta(dir, id, patch) {
   const next = { ...JSON.parse(fs.readFileSync(metaFile(dir, id), 'utf8')), ...patch };
@@ -169,13 +215,16 @@ function patchMeta(dir, id, patch) {
 // #790: the manifest's `default` is the project's default (a given one wins); #791: its `kinds` map is saved too.
 // #140: onStep(id, text) hears each step as it runs (the onboarding's analysis log): `$ git clone <url> <folder>`,
 // or the copy of a plain folder; it never fails the clone.
-function startClone(dir, id, { git, defaultWorkflow = null, onStep = null }) {
+// #1017: the job ends only the import it started (endClone): a project removed meanwhile, or removed and imported
+// again under the same id, keeps its record, its failure records and its own clone job.
+function startClone(dir, id, { git, defaultWorkflow = null, onStep = null, retry = false }) {
   const key = jobKey(dir, id);
   const step = (text) => { try { onStep?.(id, text); } catch { /* the log only */ } };
-  const job = (async () => {
+  let job = /** @type {Promise<void> | undefined} */ (undefined), started = /** @type {any} */ (null), settled = false;
+  job = (async () => {
     let cloneTransport = null;
     try {
-      const p = JSON.parse(fs.readFileSync(metaFile(dir, id), 'utf8'));
+      const p = started = JSON.parse(fs.readFileSync(metaFile(dir, id), 'utf8'));
       if (p.fromFiles) {
         // #98: a plain folder (or a repository without a commit): a new repository from a copy of its files
         const from = fileURLToPath(p.source);
@@ -211,15 +260,30 @@ function startClone(dir, id, { git, defaultWorkflow = null, onStep = null }) {
       const listed = patch.workflows || cleanWorkflows(p.workflows);
       const withFlow = await withDetectedReleaseFlow(p.folder, listed);
       if (withFlow !== listed) patch.workflows = withFlow;
-      patchMeta(dir, id, patch);
+      endClone(dir, id, started, { patch, retry });
     } catch (e) {
-      try { patchMeta(dir, id, { status: 'failed', cloneError: String(e?.message || e) }); } catch { /* the project was removed */ }
+      endClone(dir, id, started, { error: e });
     } finally {
-      jobs.delete(key);
+      if (jobs.get(key) === job) jobs.delete(key);
+      settled = true;
     }
   })();
-  jobs.set(key, job);
+  // a job that ended before its first wait (its record could not be read) is not kept
+  if (!settled) jobs.set(key, job);
   return job;
+}
+
+// #1017: a clone job's end, on the import it started only (`started`, its record's createdAt; null: none was read):
+// ready, its open failure closed, or failed and recorded
+function endClone(dir, id, started, /** @type {{ patch?: any, retry?: boolean, error?: any }} */ end) {
+  try {
+    const cur = started && fs.existsSync(metaFile(dir, id)) ? JSON.parse(fs.readFileSync(metaFile(dir, id), 'utf8')) : null;
+    if (!cur || cur.createdAt !== started.createdAt) return;
+    if (!('error' in end)) { patchMeta(dir, id, { ...end.patch, cloneFailed: null }); closeCloneFailure(id, cur.cloneFailed === true, end.retry); return; }
+    const message = String(end.error?.message || end.error);
+    patchMeta(dir, id, { status: 'failed', cloneError: message });
+    recordCloneFailure(dir, id, cur, end.error, message);
+  } catch { /* the project was removed */ }
 }
 
 // a new record's status: ready without a clone; failed with a caller's cloneError, never cloned (retryClone clones
@@ -351,7 +415,7 @@ async function retryClone(dir, id, /** @type {{ git?: typeof execGit, onStep?: (
   fs.rmSync(p.folder, { recursive: true, force: true });
   fs.mkdirSync(path.dirname(p.folder), { recursive: true });
   patchMeta(dir, id, { status: 'cloning', cloneError: null });
-  startClone(dir, id, { git, onStep });
+  startClone(dir, id, { git, onStep, retry: true });
   return readProject(dir, id);
 }
 
@@ -495,9 +559,10 @@ function updateProject(dir, id, patch, { workflowsOf = null } = {}) {
   if (WORK_MODELS.includes(patch.workModel)) next.workModel = patch.workModel;
   patchIssueModel(next, patch);
   patchVisibility(next, patch);
+  patchStatus(next, patch);
   if (patch.folder !== undefined) moveFolder(next, cur, patch.folder, jobs.has(jobKey(dir, id)));
   fs.writeFileSync(metaFile(dir, id), JSON.stringify(next, null, 2));
-  return readProject(dir, id);
+  return readRecord(dir, id, false);
 }
 
 // #158: updateProject's repository visibility read from its platform, { value, repo, at } (read again when the
@@ -520,6 +585,13 @@ function patchWorkflows(next, patch) {
   else if (next.workflowKinds?.feature && next.defaultWorkflow && next.defaultWorkflow !== before) {
     next.workflowKinds = { ...next.workflowKinds, feature: { ...next.workflowKinds.feature, name: next.defaultWorkflow } };
   }
+}
+
+// #1017: updateProject's clone status, set by the engine itself (a restart's leftover in tests); the
+// projects:update channel drops it, so a screen never sets it; applied before moveFolder, whose #639 rule (a
+// failed clone pointed at another folder is ready) always wins
+function patchStatus(next, patch) {
+  if (['cloning', 'failed', 'ready'].includes(patch.status)) next.status = patch.status;
 }
 
 // updateProject's folder change: the old folder joins previousFolders; #639: a project whose clone failed,
@@ -840,6 +912,9 @@ function decodeContents(out) {
  */
 function removeProject(dir, id) {
   fs.rmSync(metaFile(dir, id), { force: true });
+  // #1017: a removal closes every open record of the project's import (the clone's and the install's; their flags
+  // go with the record)
+  recordEvent({ kind: 'success', name: 'project.import.removed', module: 'project', scope: { projectId: id }, correlation: { subject: importSubject(id) } });
   return true;
 }
 
@@ -903,7 +978,9 @@ module.exports = {
   createProject,
   FOLDER_IMPORT_LIMIT_BYTES,
   folderChanges,
+  importSubject,
   keepActive,
+  keepInstallFailure,
   keepProbeState,
   keepProjectsActive,
   listProjects,

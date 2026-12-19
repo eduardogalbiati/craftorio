@@ -23,6 +23,7 @@ const RUNNER = [
   'packages/engine/engine/agent-test-report.js', 'packages/engine/engine/machine-slot.js', 'packages/engine/engine/test-timeouts.js', 'packages/engine/engine/affected-tests.js',
   // affected-tests.js runs git with the engine's safe arguments
   'packages/engine/engine/engine-git.js',
+  'packages/shared/event-record.js', // #1013: blocking.js records subprocess failures
   'packages/engine/engine/blocking.js', // #657: engine-git.js records how long it held the engine
   // #553: the name of the list file's variable (TEST_FILES_ENV)
   'packages/engine/engine/suite-command-line.js',

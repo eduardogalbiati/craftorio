@@ -19,7 +19,7 @@ const { performance } = require('perf_hooks');
 const {
   heldSince,
   heldTotals,
-  named,
+  namedOnly,
   shareWaiting,
   traceWork,
 } = require('../../engine/blocking');
@@ -92,7 +92,7 @@ module.exports = () => {
     const c = /** @type {{ syncMax: number }} */ (channels.get(channel));
     let out;
     try {
-      out = named(`channel ${channel}`, run);
+      out = namedOnly(`channel ${channel}`, run); // the channel's door records a failure (#1010, #1013)
     } catch (e) {
       answered(id);
       throw e;
