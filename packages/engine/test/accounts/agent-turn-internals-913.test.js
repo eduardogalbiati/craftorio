@@ -65,11 +65,44 @@ test('#913 an account named like a usage limit is refused once, not repeated', a
   assert.equal(readState(ws).accounts.a.blockedUntil, blockedUntil);
 });
 
-test('#913 a sign-in error is not repeated, also with a limit in its stderr', async (t) => {
-  const { ws, calls } = await setup(t, () => { throw new Error(`Not logged in · Please run /login\n\nstderr: ${LIMIT}`); });
-  await assert.rejects(runAgentTurn(OPTS), /Not logged in/);
+const EXPIRED = 'Failed to authenticate: OAuth session expired and could not be refreshed';
+
+for (const message of [EXPIRED, 'Not logged in · Please run /login\n\nstderr: ' + LIMIT]) {
+  test('#913 an expired login is saved before switching, never as quota: ' + message.split('\n')[0], async t => {
+    const { ws, calls } = await setup(t, (_, n) => {
+      if (n === 1) throw new Error(message);
+      return { costUsd: 0 };
+    });
+    const result = await runAgentTurn({ ...OPTS, providerSessionId: 'private', sessionAccountId: 'a', freshPrompt: () => 'handoff' });
+    assert.equal(result.accountId, 'b');
+    assert.equal(result.startedFresh, true);
+    assert.equal(calls[1].providerSessionId, null);
+    assert.equal(calls[1].prompt, 'handoff');
+    assert.equal(readState(ws).accounts.a.signIn?.state, 'sign-in-again');
+    assert.equal(readState(ws).accounts.a.blockedUntil, undefined);
+    assert.equal((await runAgentTurn(OPTS)).accountId, 'b');
+    await require('../../domains/accounts/readings').recordSignIn(ws, { accountId: 'a', status: { signedIn: true } });
+    assert.equal((await runAgentTurn(OPTS)).accountId, 'a');
+  });
+}
+
+for (const kind of ['cost', 'tokens', 'model', 'tool', 'single']) {
+  test('#913 expired login after ' + kind + ' records the failure without replay', async t => {
+    const { ws, calls } = await setup(t, () => {
+      if (kind === 'tool') calls[0].onItem({ kind: 'tool_call' });
+      const partial = { costUsd: kind === 'cost' ? 1 : 0, usage: { input: kind === 'tokens' ? 5 : 0 }, modelCalls: kind === 'model' ? 1 : 0 };
+      throw Object.assign(new Error(EXPIRED), { partial });
+    });
+    await assert.rejects(runAgentTurn({ ...OPTS, singleAttempt: kind === 'single' }), /OAuth session expired/);
+    assert.equal(calls.length, 1);
+    assert.equal(readState(ws).accounts.a.signIn?.state, 'sign-in-again');
+  });
+}
+
+test('#913 expired last account requires sign-in without a second call', async t => {
+  const { calls } = await setup(t, () => { throw new Error(EXPIRED); }, ['A']);
+  await assert.rejects(runAgentTurn(OPTS), { code: 'CALL_REFUSED' });
   assert.equal(calls.length, 1);
-  assert.deepEqual(readState(ws).accounts, {});
 });
 
 test('#913 a simulated turn keeps the session of an account, whatever the flag', async (t) => {

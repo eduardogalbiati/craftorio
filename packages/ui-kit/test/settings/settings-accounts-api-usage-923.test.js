@@ -641,3 +641,14 @@ test('prepaid consumption uses the last entered amount, independent of the switc
     assert.equal(s.row().querySelector('.acv2-bar i').getAttribute('style'), 'width:' + percent + '%');
   }
 });
+
+test('API lists models without prices separately from its connection status and balance', async () => {
+  const s = await open([prepaid({ unpricedModels: ['claude-opus-5-5'] }), subscription('one')]);
+  const notice = s.row().querySelector('[data-testid="accounts-v2-unpriced"]');
+  assert.equal(notice.open, false);
+  // mini-dom dispatches clicks without the native summary default action.
+  assert.equal(notice.tagName.toLowerCase(), 'details');
+  assert.match(wordsOf(notice.querySelector('summary')), /Models without prices \(1\)/);
+  assert.match(wordsOf(notice), /claude-opus-5-5/);
+  assert.equal(s.row('one').querySelector('[data-testid="accounts-v2-unpriced"]'), null);
+});

@@ -77,6 +77,7 @@ const path = require('path');
 const registry = require('@craftorio/shared/providers');
 const {
   describeAccount,
+  hasPrice,
   inOrder,
 } = require('../../domains/accounts/choice');
 const {
@@ -275,7 +276,10 @@ function listedAccount(/** @type {Workspace} */ ws, /** @type {Config} */ config
     const balance = { ...readBalance(ws, query, saved), ...(saved ? { initialUsd: initialCredit(ws, id, saved) } : {}), minUsd: limits.minBalanceUsd ?? null, complete: isBalanceComplete(ws, query) };
     // Claude's billing rejection gives no exact credit value.
     if (!!registry.byId(account.provider)?.consoleApi && balance.usd === 0) balance.source = 'estimate';
-    return { ...base, balance, periods: readCaps(ws, query) };
+    const prices = readSettings(ws).prices;
+    const models = registry.byId(provider)?.models ?? [];
+    const unpricedModels = models.filter((/** @type {string} */ model) => !hasPrice(prices, model));
+    return { ...base, balance, periods: readCaps(ws, query), unpricedModels };
   }
   const windows = Object.entries(readAccount(ws, query).windows).map(([window, figure]) => [window, listedWindow(ws, id, figure)]);
   return { ...base, windows: Object.fromEntries(windows) };

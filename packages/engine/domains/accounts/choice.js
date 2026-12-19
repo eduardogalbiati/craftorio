@@ -164,8 +164,8 @@ function backAt(/** @type {SkipReason[]} */ reasons, /** @type {Evaluation['retu
 }
 
 // The rule of the ledger's costOf: a price that is not a number is not known
-function hasPrice(/** @type {Workspace} */ ws, /** @type {string} */ model) {
-  const price = priceOf(model, readSettings(ws).prices);
+function hasPrice(/** @type {any} */ prices, /** @type {string} */ model) {
+  const price = priceOf(model, prices);
   return !!price && Number.isFinite(tokensCost({ input: 1, output: 1, cache_read: 1 }, price));
 }
 
@@ -330,7 +330,7 @@ function chooseAccount(ws, { provider, model, now = Date.now(), last = null, out
   const alternating = config.strategyInForce === 'alternating';
   const passes = PASSES[config.policy];
   const modelProvider = resolve(model)?.id;
-  const priced = hasPrice(ws, model);
+  const priced = hasPrice(readSettings(ws).prices, model);
   /** @returns {Candidate} what holds the account back for this model, whatever the policy */
   const candidateOf = (/** @type {Account} */ account) => {
     const evaluation = evaluate(ws, config, account, now, out.get(account.id));
@@ -371,6 +371,7 @@ function chooseAccount(ws, { provider, model, now = Date.now(), last = null, out
 module.exports = {
   chooseAccount,
   describeAccount,
+  hasPrice,
   inOrder,
   nextAttemptOf,
 };

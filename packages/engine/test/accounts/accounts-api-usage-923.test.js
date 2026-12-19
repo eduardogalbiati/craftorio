@@ -265,3 +265,10 @@ test('prepaid progress starts again at each manually reported balance', async t 
   const after = (await s.key()).balance;
   assert.deepEqual([after.initialUsd, after.usd, after.minUsd], [300, 300, 1]);
 });
+
+test('API lists missing model prices using the same provider prices as account selection', async t => {
+  const s = await setup(t);
+  const key = await s.key();
+  assert.ok(key.unpricedModels.includes('claude-opus-5-5'));
+  assert.ok(!key.unpricedModels.includes('claude-haiku-5-5'));
+});

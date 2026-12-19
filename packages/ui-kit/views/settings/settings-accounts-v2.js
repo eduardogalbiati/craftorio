@@ -59,7 +59,7 @@
   /**
    * @typedef {{ id: string, name: string, provider: string, type: 'subscription' | 'api' | null, position: number, state: string, available: boolean,
    *   reasons: string[], limits: { threshold?: number, minBalanceUsd?: number, dailyUsd?: number, weeklyUsd?: number, monthlyUsd?: number }, today: Today, windows?: Record<string, WindowFigure>,
-   *   balance?: { usd: number | null, initialUsd?: number, minUsd: number | null, source: string, complete?: boolean }, periods?: PeriodFigure[] }} Account
+   *   unpricedModels?: string[], balance?: { usd: number | null, initialUsd?: number, minUsd: number | null, source: string, complete?: boolean }, periods?: PeriodFigure[] }} Account
    */
   /** @typedef {{ strategy: string, strategyInForce: string, threshold: number, reserve: boolean, policy: string, order: string[] }} Distribution */
   /** @typedef {{ revision: number, distribution: Distribution, connectionTypes?: { provider: string, type: string, offered: boolean, reason: string | null }[], accounts: Account[], recordedSince?: string | null, exclusiveUse: { accountId: string, since: string, until: string | null } | null, waiting: { title: string | null, agent: string, provider: string, reason: string | null, nextAttempt: string | null }[] }} List */
@@ -280,6 +280,12 @@
     return { shown, notes };
   }
 
+  function priceNotice(/** @type {Account} */ account) {
+    if (account.type !== 'api' || !account.unpricedModels?.length) return '';
+    const models = account.unpricedModels.map((model) => html(model)).join(', ');
+    return `<details class="acv2-line" data-testid="accounts-v2-unpriced"><summary>${say('reason.missing_price', { count: account.unpricedModels.length })}</summary>${say('reason.price_help')} ${models}</details>`;
+  }
+
   function rowStatus(/** @type {Account} */ account) {
     const { shown, notes } = standingOf(account);
     if (!!Providers.byId(account.provider)?.consoleApi && account.type === 'api' && account.reasons.includes('unknown-balance')) {
@@ -310,7 +316,7 @@
       <div id="${part('state')}" class="acv2-standing">
         <span class="acv2-state" data-state="${html(shown)}" data-testid="accounts-v2-state">${say(`state.${shown}`)}</span>
         ${notes.map((note) => `<span class="acv2-line">${note}</span>`).join('')}
-        ${billing}${window.SettingsAccountsActions.checkingHtml(id)}
+        ${billing}${priceNotice(account)}${window.SettingsAccountsActions.checkingHtml(id)}
       </div>
       <div class="acv2-end">
         <div id="${part('use')}" class="acv2-use">${figuresOf(account).join('')}${today ? `<span class="acv2-line acv2-today">${today}</span>` : ''}</div>

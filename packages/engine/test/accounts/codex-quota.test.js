@@ -73,3 +73,27 @@ test('Claude profiles keep independent weekly readings and never probe API accou
   assert.deepEqual(queried, accounts.slice(0, 2).map(a => a.dir));
   assert.deepEqual(accounts.map(({id}) => readAccount(ws, { accountId: id }).windows.weekly.usedPercent), [100, 20, null]);
 });
+
+test('Claude login probe distinguishes an explicit rejection from unavailable status', () => {
+  const { loginState } = require('../../service/claude-console');
+  const out = JSON.stringify({ loggedIn: false });
+  assert.equal(loginState({ code: 1 }, out), 'signed-out');
+  assert.equal(loginState(null, out), 'signed-out');
+  assert.equal(loginState({ code: 1, killed: true }, out), null);
+  assert.equal(loginState(null, 'unreadable'), null);
+  assert.equal(loginState(null, '{}'), null);
+});
+
+test('missing quota preserves the account unless the CLI explicitly reports a sign-out', async t => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'claude-login-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const ws = layout(dir);
+  writeSettings(ws, { timeZone: 'UTC', accountsV2: true });
+  const accounts = [{ id: 'one', name: 'one', provider: 'claude', type: 'subscription', dir }];
+  await writeConfig(ws, { accounts }, { revision: 0 });
+  const refresh = status => claudeRefresh(async () => null, async () => status)(ws, accounts, dir, () => {});
+  await refresh(null);
+  assert.equal(readAccount(ws, { accountId: 'one' }).signIn, 'unknown');
+  await refresh('signed-out');
+  assert.equal(readAccount(ws, { accountId: 'one' }).signIn, 'sign-in-again');
+});

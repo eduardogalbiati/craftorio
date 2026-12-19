@@ -6,7 +6,8 @@
 // - A resumed session (`providerSessionId`) stays on `sessionAccountId`, the account that opened it, also while the owner
 //   has it paused. On any other account the session is not sent: the call starts a new one with `freshPrompt()` and the
 //   result says `startedFresh`.
-// - A usage limit the provider reports during the call blocks that account (readings.js recordFailure) and the call is
+// - A usage limit or an expired login blocks that account. Only a login refusal before work can be
+//   replayed. The call is
 //   repeated at once, at most once on each other account. With none left it is supportTurn's refusal, with the `partial`
 //   of the last attempt. A cancel, a timeout or any other error ends the call and blocks nothing. `singleAttempt`
 //   (the Oracle's gate escalation, #1103, whose turn and time caps are for the whole call): the limit blocks the
@@ -23,7 +24,9 @@ const {
   refuseRealOracle,
 } = require('../../engine/simulation');
 const { recordFailure } = require('./readings');
+const { totalTokens } = require('@craftorio/shared/session-cost');
 const {
+  accountsChanged,
   accountsWorkspace,
   supportTurn,
 } = require('./support-turn');
@@ -43,6 +46,11 @@ async function runAgentTurn({ sessionAccountId = null, singleAttempt = false, ..
     const ws = accountsWorkspace(type);
     if (ws) (oracleTurn ? refuseRealOracle : refuseReal)(`the ${type} provider`);
     const attempt = { accountId: '' };
+    let worked = false;
+    const onItem = (/** @type {any} */ item) => {
+      if (['tool_call', 'tool_result', 'thinking'].includes(item.kind)) worked = true;
+      opts.onItem?.(item);
+    };
     const accountId = providerSessionId && !tried.size ? sessionAccountId : null;
     try {
       return await supportTurn({ type, model, accountId, keepPaused: true, signal }, async ({ account, options }) => {
@@ -52,21 +60,30 @@ async function runAgentTurn({ sessionAccountId = null, singleAttempt = false, ..
         const moved = !!providerSessionId && (!!limit || (account?.id ?? null) !== sessionAccountId);
         const fresh = moved ? { providerSessionId: null, prompt: opts.freshPrompt?.() ?? opts.prompt } : {};
         // read at each call: the tests replace it
-        const res = await require('../../engine/providers').runTurn({ ...opts, ...fresh, ...options });
+        const res = await require('../../engine/providers').runTurn({ ...opts, ...fresh, ...options, onItem });
         return { ...res, ...(account ? { accountId: account.id } : {}), ...(moved ? { startedFresh: true } : {}) };
       });
     } catch (e) {
       // no call was made on an account: a refusal (its text may read like a usage limit), or Accounts v2 is off
       if (!ws || !attempt.accountId) throw limit && e !== limit ? Object.assign(e, { partial: limit.partial }) : e;
-      if (signal?.aborted || isSignInError(type, e) || !isQuotaError(type, e)) throw e;
+      const login = isSignInError(type, e);
+      if (signal?.aborted || (!login && !isQuotaError(type, e))) throw e;
       limit = e;
       tried.add(attempt.accountId);
-      try { await recordFailure(ws, { accountId: attempt.accountId, type, message: e }); } catch (w) {
-        console.error(`accounts: could not save the usage limit of ${attempt.accountId}:`, w.message);
+      try {
+        await recordFailure(ws, { accountId: attempt.accountId, type, message: e });
+        accountsChanged();
+      } catch (w) {
+        console.error('accounts: could not save provider refusal:', w.message);
+        throw e;
       }
-      if (singleAttempt) throw e;
+      if (singleAttempt || (login && (worked || hasUsage(e.partial)))) throw e;
     }
   }
+}
+
+function hasUsage(/** @type {any} */ partial) {
+  return partial?.costUsd > 0 || partial?.modelCalls > 0 || totalTokens(partial?.usage || {}) > 0;
 }
 
 module.exports = {
