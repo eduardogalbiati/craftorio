@@ -8,6 +8,7 @@
  "kernel": {
   "api": [
    "accounts:add",
+   "accounts:approveCall",
    "accounts:confirmType",
    "accounts:endExclusiveUse",
    "accounts:exclusiveOptions",

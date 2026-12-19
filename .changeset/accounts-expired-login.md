@@ -5,4 +5,4 @@
 "@craftorio/ui-kit": patch
 ---
 
-Flag expired logins, switch eligible support calls before any work starts and show API models missing prices.
+Flag expired logins, switch eligible support calls before any work starts and use reported API costs before token estimates. Require one-time approval when neither is reliable.

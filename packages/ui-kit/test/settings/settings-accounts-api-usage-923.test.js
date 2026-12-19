@@ -89,6 +89,11 @@ async function open(accounts, { exclusive = null, lang = 'en', on = true } = {})
         ok: true, revision: engine.revision, exclusiveUse: exclusive && { accountId: exclusive }, waiting: [], connectionTypes: [], recordedSince: '2029-12-01T10:00:00.000Z', accounts: engine.accounts,
       }),
       nextRunAccount: async () => ({ ok: true, next: null }),
+      approveAccountCall: async (revision, id, model, confirmed) => {
+        if (!confirmed) return { ok: false };
+        engine.set(id, { unpricedModels: [], approvedModels: [model] });
+        return { ok: true, revision };
+      },
       updateAccountBalance: async (revision, id, usd) => {
         const answer = typeof engine.answer === 'function' ? await engine.answer() : engine.answer;
         if (answer) return plain(answer);
@@ -651,4 +656,12 @@ test('API lists models without prices separately from its connection status and 
   assert.match(wordsOf(notice.querySelector('summary')), /Models without prices \(1\)/);
   assert.match(wordsOf(notice), /claude-opus-5-5/);
   assert.equal(s.row('one').querySelector('[data-testid="accounts-v2-unpriced"]'), null);
+  const request = () => s.click(s.row().querySelector('[data-testid="accounts-v2-approve-call"]'));
+  await request();
+  await s.click(s.page.$('#btn-confirm-no'));
+  assert.equal(s.page.callsTo('approveAccountCall').length, 0);
+  await request();
+  await s.click(s.page.$('#btn-confirm-yes'));
+  assert.deepEqual(plain(s.page.callsTo('approveAccountCall')), [[s.engine.revision, 'key', 'claude-opus-5-5', true]]);
+  assert.match(s.line(), /One call approved/);
 });

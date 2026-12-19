@@ -76,7 +76,7 @@ const WHY = {
   'weekly-cap': 'is at its weekly cap',
   'monthly-cap': 'is at its monthly cap',
   'model-not-supported': 'does not have this model',
-  'unknown-price': 'has no known price for this model',
+  'unknown-price': 'needs a price or one-time approval for this model',
   policy: 'is left out by the policy',
   'exclusive-use': 'is left out while another account is in exclusive use',
 };

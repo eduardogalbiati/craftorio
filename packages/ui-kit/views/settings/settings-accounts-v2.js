@@ -59,7 +59,7 @@
   /**
    * @typedef {{ id: string, name: string, provider: string, type: 'subscription' | 'api' | null, position: number, state: string, available: boolean,
    *   reasons: string[], limits: { threshold?: number, minBalanceUsd?: number, dailyUsd?: number, weeklyUsd?: number, monthlyUsd?: number }, today: Today, windows?: Record<string, WindowFigure>,
-   *   unpricedModels?: string[], balance?: { usd: number | null, initialUsd?: number, minUsd: number | null, source: string, complete?: boolean }, periods?: PeriodFigure[] }} Account
+   *   unpricedModels?: string[], approvedModels?: string[], balance?: { usd: number | null, initialUsd?: number, minUsd: number | null, source: string, complete?: boolean }, periods?: PeriodFigure[] }} Account
    */
   /** @typedef {{ strategy: string, strategyInForce: string, threshold: number, reserve: boolean, policy: string, order: string[] }} Distribution */
   /** @typedef {{ revision: number, distribution: Distribution, connectionTypes?: { provider: string, type: string, offered: boolean, reason: string | null }[], accounts: Account[], recordedSince?: string | null, exclusiveUse: { accountId: string, since: string, until: string | null } | null, waiting: { title: string | null, agent: string, provider: string, reason: string | null, nextAttempt: string | null }[] }} List */
@@ -281,9 +281,13 @@
   }
 
   function priceNotice(/** @type {Account} */ account) {
-    if (account.type !== 'api' || !account.unpricedModels?.length) return '';
-    const models = account.unpricedModels.map((model) => html(model)).join(', ');
-    return `<details class="acv2-line" data-testid="accounts-v2-unpriced"><summary>${say('reason.missing_price', { count: account.unpricedModels.length })}</summary>${say('reason.price_help')} ${models}</details>`;
+    if (account.type !== 'api') return '';
+    const approved = (account.approvedModels ?? []).map((model) =>
+      `<span class="acv2-line">${say('reason.call_approved', { model })}</span>`).join('');
+    if (!account.unpricedModels?.length) return approved;
+    const models = account.unpricedModels.map((model) =>
+      `<button type="button" class="btn sm" data-testid="accounts-v2-approve-call" data-account-id="${html(account.id)}" data-model="${html(model)}">${say('reason.approve_call', { model })}</button>`).join(' ');
+    return `${approved}<details class="acv2-line" data-testid="accounts-v2-unpriced"><summary>${say('reason.missing_price', { count: account.unpricedModels.length })}</summary><p>${say('reason.price_help')}</p>${models}</details>`;
   }
 
   function rowStatus(/** @type {Account} */ account) {
@@ -556,7 +560,7 @@
     if (what === 'accounts-v2-add' || what === 'accounts-v2-empty-add') window.SettingsAccountsAdd.open(button);
     if (what === 'accounts-v2-confirm-type' && account) window.SettingsAccountsAdd.open(button, account);
     if (what === 'accounts-v2-sign-in' && account) window.SettingsAccountsAdd.signIn(account);
-    window.SettingsAccountsActions.onClick(what, account);
+    window.SettingsAccountsActions.onClick(what, account, button.dataset.model);
     window.SettingsAccountsUsage.onClick(what, account);
     window.SettingsAccountsExclusiveBanner.onClick(what);
     if (what === 'accounts-v2-exclusive-suspended') { openTab('distribution'); tabButton('distribution')?.focus({ preventScroll: true }); }

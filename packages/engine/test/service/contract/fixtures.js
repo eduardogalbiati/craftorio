@@ -136,6 +136,7 @@ module.exports = {
   'accounts:confirmType': onAccount({ type: 'api' }),
   'accounts:endExclusiveUse': { arg: { revision: 0 }, invalid: { arg: {} } },
   'accounts:exclusiveOptions': { arg: { accountId: 'contract' }, invalid: { arg: { accountId: 42 } } },
+  'accounts:approveCall': onAccount({ model: 'claude-opus-5-5', confirmCharges: true }),
   'accounts:list': { arg: {}, invalid: { arg: { projectId: 'p' } } },
   'accounts:nextRun': { arg: {}, invalid: { arg: { projectId: 'p' } } },
   'accounts:pause': onAccount(),

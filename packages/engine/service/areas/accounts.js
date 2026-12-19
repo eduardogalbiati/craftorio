@@ -75,11 +75,8 @@
 const os = require('os');
 const path = require('path');
 const registry = require('@craftorio/shared/providers');
-const {
-  describeAccount,
-  hasPrice,
-  inOrder,
-} = require('../../domains/accounts/choice');
+const { describeAccount, inOrder } = require('../../domains/accounts/choice');
+const { approveOnce, costPolicy } = require('../../domains/accounts/cost-policy');
 const {
   connectionTypes,
   isProved,
@@ -276,10 +273,11 @@ function listedAccount(/** @type {Workspace} */ ws, /** @type {Config} */ config
     const balance = { ...readBalance(ws, query, saved), ...(saved ? { initialUsd: initialCredit(ws, id, saved) } : {}), minUsd: limits.minBalanceUsd ?? null, complete: isBalanceComplete(ws, query) };
     // Claude's billing rejection gives no exact credit value.
     if (!!registry.byId(account.provider)?.consoleApi && balance.usd === 0) balance.source = 'estimate';
-    const prices = readSettings(ws).prices;
+    const policy = costPolicy(ws, account);
     const models = registry.byId(provider)?.models ?? [];
-    const unpricedModels = models.filter((/** @type {string} */ model) => !hasPrice(prices, model));
-    return { ...base, balance, periods: readCaps(ws, query), unpricedModels };
+    const unpricedModels = models.filter((/** @type {string} */ model) => policy(model) === 'ask');
+    const approvedModels = models.filter((/** @type {string} */ model) => policy(model) === 'approved');
+    return { ...base, balance, periods: readCaps(ws, query), unpricedModels, approvedModels };
   }
   const windows = Object.entries(readAccount(ws, query).windows).map(([window, figure]) => [window, listedWindow(ws, id, figure)]);
   return { ...base, windows: Object.fromEntries(windows) };
@@ -503,6 +501,18 @@ module.exports = (/** @type {any} */ ctx) => {
     return { provider, type, dir, onClose: () => { signInClosed(ws, account); } };
   }
 
+  const approveAccountCall = (/** @type {OnAccount & { model: string, confirmCharges: boolean }} */ { revision, accountId, model, confirmCharges }) => answering(async () => {
+    const ws = enabledWorkspace(ctx);
+    const account = accountIn(configAt(ws, revision), accountId);
+    if (account.type !== 'api') throw new Refusal('not-an-api-account', 'Only an API account can incur this charge.');
+    if (confirmCharges !== true || !registry.byId(account.provider)?.models?.includes(model) || costPolicy(ws, account)(model) !== 'ask') {
+      throw new Refusal('charges-not-confirmed', 'Confirm a single call for a listed model without a reliable cost.');
+    }
+    approveOnce(ws, account, model, revision);
+    changed();
+    return { ok: true, revision };
+  });
+
   const updateAccountBalance = (/** @type {OnAccount & { usd: number }} */ { revision, accountId, usd }) => answering(async () => {
     const ws = enabledWorkspace(ctx);
     const account = accountIn(configAt(ws, revision), accountId);
@@ -628,6 +638,7 @@ module.exports = (/** @type {any} */ ctx) => {
   return {
     accountToSignIn,
     addAccount,
+    approveAccountCall,
     confirmAccountType,
     endExclusiveUse,
     exclusiveUseOptions,

@@ -27,7 +27,7 @@
 // The others leave it `connected` and not available: `type-to-confirm`, `unknown-balance` and `no-limits` (limits.js).
 // Only a choice gives these, and they never change the state:
 //   model-not-supported  the model is known to be another provider's; an unrecognized name excludes nobody
-//   unknown-price        an API account and a model with no known price
+//   unknown-price        an API call needs a price or one-time approval
 //   exclusive-use        another account is in exclusive use (#917); besides the account's own reasons
 //   policy               an API account the policy leaves out, or keeps for after the subscriptions
 //   quota                also a subscription above its threshold left for the reserve: available, but passed over
@@ -53,8 +53,7 @@
 // - chooseAccount, describeAccount and nextAttemptOf only read: run-choice.js records a run's pick. A damaged file throws, never a pick or a wait.
 
 const { resolve } = require('@craftorio/shared/providers');
-const { priceOf, tokensCost } = require('@craftorio/shared/session-cost');
-const { readSettings } = require('../workspace-files/settings');
+const { costPolicy } = require('./cost-policy');
 const { inTurn } = require('./alternating');
 const { exclusiveUseAt } = require('./exclusive');
 const { CAPS, checkLimits } = require('./limits');
@@ -161,12 +160,6 @@ function evaluate(/** @type {Workspace} */ ws, /** @type {Config} */ config, /**
 // When an account held back by these reasons returns (epoch ms), null when one does not go away by itself or is not known
 function backAt(/** @type {SkipReason[]} */ reasons, /** @type {Evaluation['returnsAt']} */ returnsAt) {
   return reasons.every((r) => RENEWS.has(r)) ? returnsAt : null;
-}
-
-// The rule of the ledger's costOf: a price that is not a number is not known
-function hasPrice(/** @type {any} */ prices, /** @type {string} */ model) {
-  const price = priceOf(model, prices);
-  return !!price && Number.isFinite(tokensCost({ input: 1, output: 1, cache_read: 1 }, price));
 }
 
 /**
@@ -330,14 +323,13 @@ function chooseAccount(ws, { provider, model, now = Date.now(), last = null, out
   const alternating = config.strategyInForce === 'alternating';
   const passes = PASSES[config.policy];
   const modelProvider = resolve(model)?.id;
-  const priced = hasPrice(readSettings(ws).prices, model);
   /** @returns {Candidate} what holds the account back for this model, whatever the policy */
   const candidateOf = (/** @type {Account} */ account) => {
     const evaluation = evaluate(ws, config, account, now, out.get(account.id));
     /** @type {SkipReason[]} */
     const reasons = [...evaluation.reasons];
     if (modelProvider && modelProvider !== account.provider) reasons.push('model-not-supported');
-    if (account.type === 'api' && !priced) reasons.push('unknown-price');
+    if (account.type === 'api' && costPolicy(ws, account)(model) === 'ask') reasons.push('unknown-price');
     return { ...evaluation, account, reasons };
   };
 
@@ -371,7 +363,6 @@ function chooseAccount(ws, { provider, model, now = Date.now(), last = null, out
 module.exports = {
   chooseAccount,
   describeAccount,
-  hasPrice,
   inOrder,
   nextAttemptOf,
 };

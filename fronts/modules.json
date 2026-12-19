@@ -1714,6 +1714,7 @@
         "addAccount",
         "appInfo",
         "appUpdateState",
+        "approveAccountCall",
         "buildCacheInfo",
         "changeWorkspace",
         "checkPhoneGates",

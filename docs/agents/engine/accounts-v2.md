@@ -168,3 +168,9 @@ Which registered account a run's turns and the calls outside a run use with `acc
   account (`accountId` in `oracle/state.json`) while its session is resumed, also when the owner pauses it; on another
   account, or when the flag changed, a new session starts from the skill, the memory and `state.md`. With the flag on the
   Oracle writes the rotation only after the answer, so a refused question leaves the saved session as it was.
+
+### API cost sources and one-time approval
+
+For API accounts, use the CLI amount first (including zero), then token rates. Listed Claude and Grok models can start without a price. An unrecognized model's reported amount is discarded. If a real call has no reliable amount, its unknown ledger entry stops automatic use of that account and model until a rate is set or a corrected balance supersedes the entry. This does not reprice history.
+
+The Accounts page can approve the next paid call for one listed model on one API account. Any agent can consume it. The grant expires in ten minutes or on a configuration revision change. Selection and forecasts only read it. The final guard checks limits before consuming it, including on resumed sessions. Simulations never consume it. No limit or distribution policy is relaxed.
