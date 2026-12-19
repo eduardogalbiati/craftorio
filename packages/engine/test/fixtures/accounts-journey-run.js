@@ -2,6 +2,23 @@
 // node accounts-journey-run.js <workspace folder>. It prints "ready", then on the first line of stdin starts a simulated
 // run of one step where two agents call at once, and prints one JSON line when it ends:
 // { runId, status, error, accounts: [the account id of each answered call] }. Then it exits.
+// An optional third argument, an instant in ms: the process's clock starts there and runs at real speed (the test
+// prepares the workspace at the same instant, so a UTC midnight between them cannot renew a daily limit).
+if (process.argv[3]) {
+  const base = Number(process.argv[3]);
+  const t0 = performance.now();
+  const now = () => base + Math.floor(performance.now() - t0);
+  const RealDate = Date;
+  class FixedDate extends RealDate {
+    constructor(/** @type {any[]} */ ...args) {
+      if (args.length === 0) super(now());
+      else super(.../** @type {[any]} */ (args));
+    }
+
+    static now() { return now(); }
+  }
+  global.Date = /** @type {any} */ (FixedDate);
+}
 const fs = require('fs');
 const path = require('path');
 const readline = require('readline');
