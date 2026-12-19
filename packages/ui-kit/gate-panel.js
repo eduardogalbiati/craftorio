@@ -212,9 +212,9 @@ function gateRecommendationHtml(g, shape) {
 }
 window.gateRecommendationHtml = gateRecommendationHtml;
 
-function gateCardHtml(runId, g, { decisionOnly = false } = {}) {
+function gateCardHtml(runId, g, { decisionOnly = false, deferTurns = false } = {}) {
   const s = gateShapeOf(g);
-  const turns = decisionOnly ? '' : gateNextTurnsHtml(runId, g);
+  const turns = decisionOnly || deferTurns ? '' : gateNextTurnsHtml(runId, g);
   const recHtml = gateRecommendationHtml(g, s);
   const supHtml = g.supervisor ? heldSupervisorAnswerHtml(g) : '';
   const before = s.before ? `<p class="gate-card-action small" data-testid="gate-before-answering"><b>${t('gate_panel.before_answering')}</b> ${esc(s.before)}</p>` : '';

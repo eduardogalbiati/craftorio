@@ -424,7 +424,7 @@
 
   function primaryAction(card, runId) {
     const b = card.banner;
-    const attrs = b.gate ? 'data-pr-gate-open aria-controls="run-gates"' : b.merge ?
+    const attrs = b.gate ? `data-pr-gate-open data-open-label="${esc(b.action)}" aria-expanded="false" aria-controls="run-gates"` : b.merge ?
       `data-pr-action="merge" data-run="${esc(runId)}" data-confirm="${esc(label('confirm'))}"` :
       b.detailsAction ? 'data-show-details' : `data-pr-open="${esc(card.url)}"`;
     return b.action ? `<button type="button" class="btn sm rb-primary" data-testid="${b.merge ? 'pr-merge' : b.gate || b.detailsAction ? 'pr-banner-action' : 'pr-open-pulls'}" ${attrs}>${esc(b.action)}</button>` : root.PrCard.openLinkHtml(card.url);
@@ -586,6 +586,15 @@
       notice.dataset.prTone = card.banner.tone;
     }
     drawMonitor(v, box, card, runId);
+    if (banner && gate) syncGateToggle(notice);
+  }
+
+  function syncGateToggle(notice) {
+    const toggle = notice.querySelector?.('[data-pr-gate-open]');
+    if (!toggle) return;
+    const open = notice.dataset.prGate === 'open';
+    toggle.setAttribute('aria-expanded', String(open));
+    toggle.textContent = open ? label('collapse') : toggle.dataset.openLabel;
   }
 
   // The PR gate scrolls independently of the run. Start at the question before focusing it.
@@ -601,8 +610,11 @@
   function onBannerClick(button) {
     const box = button.closest('.rb-card');
     if (button.hasAttribute('data-pr-gate-open')) {
-      box.closest('.run-notice').dataset.prGate = 'open';
-      root.focusRunGate?.();
+      const notice = box.closest('.run-notice');
+      const open = notice.dataset.prGate !== 'open';
+      notice.dataset.prGate = open ? 'open' : 'closed';
+      syncGateToggle(notice);
+      if (open) root.focusRunGate?.();
     } else if (button.dataset.sha) {
       api.clipboardWrite(button.dataset.sha).then(() => showToast(label('copied')))
         .catch(err => showToast(t('pr_card.action_failed'), errMsg(err)));
@@ -655,5 +667,5 @@
     document.addEventListener('change', onFixInput);
   }
 
-  root.PrMonitorCard = { html, renderRun, gateHeading };
+  root.PrMonitorCard = { html, renderRun, gateHeading, syncGateToggle };
 })(window);
