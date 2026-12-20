@@ -340,6 +340,7 @@ const CHECKED = [
   'packages/engine/engine/run/costs.js',
   'packages/engine/engine/run/delegation.js',
   'packages/engine/engine/run/delivered-issues.js',
+  'packages/engine/engine/run/delivery-history.js',
   'packages/engine/engine/run/dependency-check-step.js',
   'packages/engine/engine/run/field-rules.js',
   'packages/engine/engine/run/first-agent.js',

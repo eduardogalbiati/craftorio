@@ -572,6 +572,7 @@ const MODULE_PATHS = {
     'engine/run/costs.js',
     'engine/run/delegation.js',
     'engine/run/delivered-issues.js',
+    'engine/run/delivery-history.js',
     'engine/run/first-agent.js',
     'engine/run/gate-shape.js',
     'engine/run/gates.js',
