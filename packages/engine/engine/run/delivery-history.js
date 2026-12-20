@@ -54,7 +54,7 @@ function observed(call, result) {
 }
 
 function deliveryStep(run, stepId) {
-  if (stepId !== 'develop' || !run.wf?.steps?.some(s => s.prompt?.includes?.('| delivery_history'))) return null;
+  if (stepId !== 'develop' || !run.wf?.steps?.some(s => typeof s.prompt === 'string' && /\|\s*delivery_history\b/.test(s.prompt))) return null;
   return run.ctx?.steps?.[stepId];
 }
 
@@ -91,6 +91,7 @@ function deliveryHistory(step, trail) {
     if (ran) lines.push('Reported by developer: ' + ran);
     const facts = observations.get(step)?.get(visit);
     if (facts?.length) lines.push('Tool output markers: ' + facts.join(', '));
+    else lines.push('No tool markers available for this visit. Tool use is unknown.');
   });
   const statuses = checks(trail);
   if (statuses.length) lines.push('Recent engine checks (in order): ' + statuses.join(', '));

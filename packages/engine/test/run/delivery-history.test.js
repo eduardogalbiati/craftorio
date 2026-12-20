@@ -1,9 +1,9 @@
-// The same engine renderer as the pilot. No credentials, recorded conversations or provider required.
+// Use the workflow template renderer. No credentials, recorded conversations or provider required.
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { render } = require('../../engine/run/templates');
-const { recordDeliveryTool } = require('../../engine/run/delivery-history');
+const { deliveryStep, recordDeliveryTool } = require('../../engine/run/delivery-history');
 
 const history = '{{ steps.develop | delivery_history(trail) }}';
 function prompt(step, trail = []) {
@@ -55,5 +55,18 @@ test('tool evidence distinguishes reads, searches, failures and hook messages wi
   const text = prompt(step);
   assert.match(text, /Read returned data for change-impact, Unit: FAIL, Hook 1234abc TIMEOUT/);
   assert.doesNotMatch(text, /bad|listed|private/);
-  assert.doesNotMatch(prompt({ ...step }), /TIMEOUT/);
+  assert.doesNotMatch(text, /No tool markers/);
+  const restored = prompt({ ...step });
+  assert.doesNotMatch(restored, /TIMEOUT/);
+  assert.match(restored, /No tool markers available for this visit. Tool use is unknown/);
+});
+
+test('record tool observations only for developer steps with a delivery history consumer', () => {
+  const develop = { visits: 1 };
+  const run = { ctx: { steps: { develop } }, wf: { steps: [{ prompt: '{{ steps.develop|delivery_history(trail) }}' }] } };
+  assert.equal(deliveryStep(run, 'develop'), develop);
+  assert.equal(deliveryStep(run, 'build'), null);
+  for (const prompt of ['{{ steps.develop | last_delivery }}', 'x | delivery_history_extra', '']) {
+    assert.equal(deliveryStep({ ...run, wf: { steps: [{ prompt }] } }, 'develop'), null);
+  }
 });
