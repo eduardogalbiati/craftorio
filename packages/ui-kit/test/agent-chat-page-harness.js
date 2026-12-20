@@ -51,8 +51,9 @@ const API_DEFAULTS = {
 // location (#488): fields over the default file:///index.html one, e.g. { search: '?import=<url>' }
 // modules (#242): the modules of fronts/modules.json to run besides the base layers (renderer-app-harness.js
 // moduleScripts); default: the whole page
+// window (#868): globals over the sandbox's defaults, e.g. { innerWidth: 1100, matchMedia }
 // storage (#657): the initial localStorage; afterScript(src, page): runs after each script, before the next one loads
-async function loadPage({ api: overrides = {}, location = {}, modules, storage = {}, afterScript } = {}) {
+async function loadPage({ api: overrides = {}, location = {}, modules, window: globals = {}, storage = {}, afterScript } = {}) {
   const scripts = moduleScripts(modules);
   const calls = [];
   const handlers = {};
@@ -113,6 +114,7 @@ async function loadPage({ api: overrides = {}, location = {}, modules, storage =
     innerWidth: 1600,
     innerHeight: 1000,
     XMLHttpRequest: FileXHR, // i18n.js reads its catalogs (#329)
+    ...globals,
   };
   const dom = createDom({ window: sandbox });
   sandbox.window = sandbox;

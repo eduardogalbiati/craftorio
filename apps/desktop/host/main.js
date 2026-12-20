@@ -412,7 +412,8 @@ const WINDOW = {
   width: 1500,
   height: 950,
   minWidth: 1100,
-  minHeight: 700,
+  // fits a 1366×768 screen under GNOME (699 px left by its top bar and the title bar), so it maximizes (#868)
+  minHeight: 640,
   backgroundColor: '#0e1014',
   title: 'Craftorio',
   // the app's icon on Windows and Linux, from the source code too (side-window.js windowIcon)

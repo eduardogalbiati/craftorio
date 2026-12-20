@@ -168,7 +168,7 @@
           </div>
         </div>
         ${actions ? `<div class="card-actions">
-          <span class="muted small">${a.system ? (a.calibration ? t('agents.look_model_and_planning_model', { model: esc(a.model) }) : a.model ? t('agents.look_and_model_model', { model: esc(a.model) }) : t('agents.look_only')) : a.updatedAt ? esc(t('agents.updated_date', { date: dateOf(a.updatedAt) })) : ''}</span>
+          <span class="muted small agent-card-summary">${a.system ? (a.calibration ? t('agents.look_model_and_planning_model', { model: esc(a.model) }) : a.model ? t('agents.look_and_model_model', { model: esc(a.model) }) : t('agents.look_only')) : a.updatedAt ? esc(t('agents.updated_date', { date: dateOf(a.updatedAt) })) : ''}</span>
           ${a.calibration ? `<span class="badge" title="${esc(PoCalibration.tooltip(a.calibration))}">${esc(PoCalibration.nameOf(a.calibration))}</span> <span class="badge" title="${esc(PoCalibration.cost.tooltip(a.cost))}">${esc(PoCalibration.cost.nameOf(a.cost))}</span>` : ''}
           <span class="spacer"></span>
           <button type="button" class="btn sm ghost" data-act="edit">${a.system ? t('agents.customize') : t('agents.edit')}</button>

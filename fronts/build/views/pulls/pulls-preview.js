@@ -174,9 +174,9 @@
   }
 
   // #422, #439: what the run does with its PR's merge, read from the run, never the project setting (run-pr.js
-  // pullAutoMerge: merging, off, no_run, the monitor's states); the platform's reason on hover
+  // pullAutoMerge: merging, off, no_run, the monitor's states); its full text (#868: cut with "…") and the platform's reason on hover
   const AUTO_MERGE_TONE = { cancelled: 'warn', conflict: 'bad', merged: 'ok', merging: 'run', no_run: 'idle', off: 'idle', refused: 'warn', requested: 'run', waiting_checks: 'wait' };
-  const autoMergeHtml = ({ autoMerge: a }) => (a?.state ? pill(AUTO_MERGE_TONE[a.state] || 'idle', L(`auto_merge.${a.state}`), 'pull-auto-merge-state', a.reason || '') : '');
+  const autoMergeHtml = ({ autoMerge: a }, text = a?.state && L(`auto_merge.${a.state}`)) => (text ? pill(AUTO_MERGE_TONE[a.state] || 'idle', text, 'pull-auto-merge-state', [text, a.reason].filter(Boolean).join('\n')) : '');
 
   // #621: an open PR's review state: a draft whose pipeline runs (nobody is asked to review it yet), else ready
   const draftPill = (d) => pill(d ? 'wait' : 'ok', L(`review_state.${d ? 'draft' : 'ready'}`), 'pull-review-state');
@@ -189,7 +189,7 @@
     const origin = originText(p);
     return `<button type="button" class="pulls-item${on ? ' on' : ''}" data-testid="pulls-preview-entry" data-number="${p.number}" data-pp-act="select" aria-pressed="${on}">
       <span class="pulls-item-head"><span class="mono pulls-num">${esc(num(p.number))}</span><b class="text-cut" title="${esc(p.title)}">${esc(p.title)}</b>${p.stack ? pill('idle', L('stack', p.stack)) : ''}</span>
-      <span class="pulls-item-meta">${pill(NEXT_TONE[p.next.key] || 'idle', nextText(p))}${reviewStateHtml(p)}${autoMergeHtml(p)}${origin ? pill('run', origin) : ''}${when}</span>
+      <span class="pulls-item-meta">${pill(NEXT_TONE[p.next.key] || 'idle', nextText(p), '', nextText(p))}${reviewStateHtml(p)}${autoMergeHtml(p)}${origin ? pill('run', origin, '', origin) : ''}${when}</span>
     </button>`;
   }
 

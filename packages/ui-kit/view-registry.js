@@ -64,6 +64,8 @@ const nav = {
   collapsed: false, // the owner's saved choice
   foldable: false, // #929 the open page folds the menu on a phone's window (foldMenu)
   keptOpen: false, // #929 the owner opened the menu that page folded
+  narrow: false, // #868 the window is below NARROW_MENU's width: the menu folds on its own
+  narrowOpen: false, // #868 the owner opened the menu in that narrow window (until the width crosses back)
   pending: 0, // the folded runs button's number
   live: false, // #627 that number counts live runs (a launch), not pending actions
   rail: new Map(), // an area's id → its button in the bar
@@ -95,7 +97,11 @@ const MENU_COLLAPSED = 'craftorio.menu.collapsed';
 const NARROW = '(max-width: 720px)';
 const narrowWindow = () => !!window.matchMedia?.(NARROW)?.matches;
 const foldedByPage = () => nav.foldable && narrowWindow();
-const menuFolded = () => (foldedByPage() ? !nav.keptOpen : nav.collapsed);
+// #868 below 1200 px (the window's minimum is 1100) the bar and the open menu left the screens ~820 px: there the
+// menu folds on its own, without touching the saved choice, and opening it by hand lasts until the width crosses
+// back; a wide window shows the saved choice again
+const NARROW_MENU = '(max-width: 1199.98px)';
+const menuFolded = () => (foldedByPage() ? !nav.keptOpen : nav.narrow ? !nav.narrowOpen : nav.collapsed);
 function paintMenuControls() {
   if (!nav.toggle) return;
   const { toggle, queue, shell, foldable, keptOpen, pending, live } = nav;
@@ -116,6 +122,10 @@ function paintMenuControls() {
 }
 
 function setMenuCollapsed(value) {
+  if (nav.toggle && nav.narrow) {
+    nav.narrowOpen = !value;
+    return paintMenuControls();
+  }
   if (!nav.toggle || nav.collapsed === value) return;
   nav.collapsed = value;
   paintMenuControls();
@@ -172,6 +182,17 @@ function drawMenuControls() {
   foot.prepend(queue);
   Object.assign(nav, { shell, toggle, queue });
   try { nav.collapsed = localStorage.getItem(MENU_COLLAPSED) === '1'; } catch { /* open by default */ }
+  const narrowMenu = window.matchMedia?.(NARROW_MENU);
+  nav.narrow = !!narrowMenu?.matches;
+  const followMenuWidth = () => {
+    const now = !!narrowMenu.matches;
+    if (now === nav.narrow) return;
+    nav.narrow = now;
+    nav.narrowOpen = false;
+    paintMenuControls();
+  };
+  if (narrowMenu?.addEventListener) narrowMenu.addEventListener('change', followMenuWidth);
+  else narrowMenu?.addListener?.(followMenuWidth);
   paintMenuControls();
   // the window widened or narrowed under a page that folds the menu
   const narrow = window.matchMedia?.(NARROW);

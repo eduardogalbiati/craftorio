@@ -57,11 +57,24 @@ async function areaIds(page) {
   return rail(page).locator('button[data-area][data-testid^="rail-"]').evaluateAll((buttons) => buttons.map((b) => b.dataset.testid));
 }
 
+// #868: below 1200 px the menu folds on its own (packages/ui-kit/view-registry.js NARROW_MENU), so a screen or the
+// project selector is one click on the menu's toggle away, as for a person; opened there by hand, it is not saved.
+// A wider window keeps the menu as the scenario left it (a scenario may fold it on purpose).
+const NARROW_MENU = '(max-width: 1199.98px)';
+async function unfoldNarrowMenu(page) {
+  const toggle = page.getByTestId('area-menu-toggle');
+  if (!(await toggle.count()) || (await toggle.getAttribute('aria-expanded')) !== 'false') return;
+  if (!(await page.evaluate((query) => window.matchMedia(query).matches, NARROW_MENU))) return;
+  await toggle.click();
+  await expect(toggle, 'the menu beside the bar is open').toHaveAttribute('aria-expanded', 'true');
+}
+
 // opens an area by its button's data-testid and waits for its menu (an area without one, Home or Terminals,
 // may hide it)
 async function showArea(page, id) {
   const button = rail(page).getByTestId(id);
   await button.click();
+  await unfoldNarrowMenu(page);
   const name = await button.getAttribute('title');
   const menu = page.getByTestId('area-menu');
   await expect.poll(async () => !(await menu.isVisible()) || (await menu.getAttribute('aria-label')) === name,
@@ -93,6 +106,7 @@ async function findScreen(page, name) {
 // the menu's button of the screen `name`, its area shown (null when no area holds it)
 async function showScreen(page, name) {
   await expect(rail(page)).toBeVisible({ timeout: LOAD_TIMEOUT });
+  await unfoldNarrowMenu(page);
   if (await areaItem(page, name).count()) return areaItem(page, name).first();
   const entry = await findScreen(page, name);
   if (!entry) return null;
@@ -170,4 +184,5 @@ module.exports = {
   railArea,
   showArea,
   showScreen,
+  unfoldNarrowMenu,
 };

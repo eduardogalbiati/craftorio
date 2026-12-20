@@ -169,6 +169,11 @@ span.po-applied { cursor: default; }
   display: grid; grid-template-columns: 16px 84px 48px minmax(160px, 1fr) minmax(0, 180px) 110px 130px 72px;
   align-items: center; gap: 12px; padding: 10px 14px; cursor: pointer;
 }
+/* #868: in a narrow window the run column (180px even when empty) left the title ~200px; there the title takes two
+   thirds of the room they share */
+@media (max-width: 1280px) {
+  .bl-row, .bl-list-head { grid-template-columns: 16px 84px 48px minmax(160px, 2fr) minmax(0, 1fr) 110px 130px 72px; }
+}
 /* #404: the list's one header row ("Updated" there, not on every row) */
 .bl-list-head { padding-top: 4px; padding-bottom: 4px; cursor: default; border-bottom: 1px solid var(--border); }
 .bl-list-head > :nth-child(5) { justify-self: end; }
@@ -613,11 +618,14 @@ button.rm-disabled-badge:focus-visible { outline: var(--focus-ring); outline-off
 .rm-row { display: grid; grid-template-columns: minmax(0, 1fr) 580px 190px 44px; align-items: stretch; min-width: 0; }
 /* #514: a card narrower than that (1024px windows) shares its width: the run 2 parts, the lane 3, a narrower Progress;
    only a card under 640px still scrolls sideways */
+/* #868: the lane takes 4 parts and Progress 120px, and the stations' names wrap between words, smaller and with no
+   tracking, so "Development" or "Your review" is never cut (a 1100px window, or 1366px with the area menu open) */
 @container rm-card (max-width: 1041px) {
   .rm-group-scroll { overflow-x: auto; }
   .rm-group-rows { min-width: 640px; }
-  .rm-row { grid-template-columns: minmax(0, 2fr) minmax(0, 3fr) 140px 44px; }
+  .rm-row { grid-template-columns: minmax(0, 2fr) minmax(0, 4fr) 120px 44px; }
   .rm-row > .rm-cell-progress { gap: 10px; padding: 0 8px; }
+  .rm-cols > .rm-lane > span { font-size: 10px; letter-spacing: 0; line-height: 1.2; white-space: normal; overflow-wrap: normal; }
 }
 .rm-lane { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); min-width: 0; }
 .rm-lane.rm-pipe-none { display: flex; align-items: center; justify-content: center; padding: 0 12px; text-align: center; }

@@ -12,6 +12,12 @@
 .fd-status.fd-sent .fd-status-text { color: var(--accent); font-weight: 600; }
 .fd-status.fd-error .fd-status-text { color: var(--red); white-space: normal; }
 .fd-status a { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* #868: in a narrow window the status line (46% of the bar) pushed Cancel alone onto a second line; there it takes
+   only the room the tools and the actions leave, cut with "…" */
+@media (max-width: 1280px) {
+  .fd-spacer { flex: 0 0 0; }
+  .fd-status { flex: 1 1 0; max-width: none; }
+}
 
 .fd-main { flex: 1; display: flex; min-height: 0; }
 .fd-stage { flex: 1; display: flex; align-items: center; justify-content: center; min-width: 0; padding: 32px 24px 24px; overflow: hidden; }
