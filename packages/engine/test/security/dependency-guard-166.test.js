@@ -217,6 +217,7 @@ test('#166 no dependency change skips the check', async () => {
   const { checkDependencies } = load();
   const r = await checkDependencies({ base: BASE, head: BASE, lookups: lookups(), now: NOW, allowedScript: () => false });
   assert.equal(r.status, 'skipped');
+  assert.equal(r.skip_reason, 'no_change');
   assert.deepEqual(r.packages, []);
 });
 
