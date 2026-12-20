@@ -8,13 +8,6 @@ appears once, in its latest form, naming what it replaced. The hard rules of
 [AGENTS.md](../../AGENTS.md) are not repeated here. This is not the `decision-log` skill (a run's
 own `decisions.tsv`). Dates are the issue's (or the owner session's) date.
 
-- **2026-12-19** (#1139, `packages/shared/failure-kind.cjs`): a build, install or CI failure is `environment`, `code`
-  or `unknown`, decided by the engine from the agent's evidence (the missing tool, the base's result, a manifest in
-  the diff), not by the label alone. Only `code` goes to the developer; `environment` and `unknown` stop at
-  `build_failed` / `ci_failed` with the kind, the evidence and a recovery step, and count no round. Replaces: CI
-  handed `unknown` to the developer (only `infra` stopped). A failure with no label and no evidence still goes to
-  the developer, as before. The Probe's report rows carry the same kind, evidence and recovery.
-
 - **2026-12-17** (#1048): filing a new issue from the Product Owner always creates the triage labels the
   repository lacks (`complexity:n`, `impact:n`, `area:*`), with the look of `triageLabel`; any other missing
   label is still left out. Labels never block the filing. One that cannot be created or applied is recorded: the
