@@ -150,7 +150,6 @@ const ownerGateFields = (step) => step.owner_only ? { owner_only: true, sensitiv
 const landsRedField = (step) => step.lands_red ? { lands_red: String(step.lands_red) } : {};
 
 const methods = {
-  ...delegationMethods, // #1128: an agent question's hand-off to the test writer (run/delegation.js)
   seedSensitivePaths(/** @type {string[] | undefined} */ paths, /** @type {any} */ recover) {
     this.sensitivePaths = Array.isArray(paths) ? [...paths].sort() : [];
     this.sensitiveApproved = sensitiveApprovalIn(recover?.events || [], this.sensitivePaths);
@@ -473,7 +472,7 @@ const methods = {
   // text, the agent's default under the message. Resolves to the human_answer of the next turn.
   // #1128 `reserved` ({ id, label, consequence }): the engine's hand-off choice, first; the agent's own hand-off
   // options are dropped, it is never the default, and the answer says who gave it (answeredBy)
-  async askHuman(step, q, reserved = null) {
+  async askHuman(step, q, /** @type {{ id: string, label: string, consequence: string } | null} */ reserved = null) {
     const options = (Array.isArray(q.options) ? q.options : [])
       .filter((o) => o && String(o.id ?? '').trim() && !(reserved && (handsOff(o) || String(o.id) === reserved.id)))
       .map((o) => ({ id: String(o.id), label: String(o.label || o.id) }));
@@ -494,7 +493,7 @@ const methods = {
       ...(offered
         ? { recommend: { option: offered, reason: I18n.t('engine.needs_human_recommend') } }
         : { recommend: null, no_recommendation: I18n.t('engine.needs_human_no_recommendation') }),
-      options: choices.map((c) => ({ id: c.id, consequence: c.id === reserved?.id ? reserved.consequence : options.length ? I18n.t('engine.needs_human_option', { label: c.label }) : I18n.t('engine.needs_human_answer') })),
+      options: choices.map((c) => ({ id: c.id, consequence: reserved && c.id === reserved.id ? reserved.consequence : options.length ? I18n.t('engine.needs_human_option', { label: c.label }) : I18n.t('engine.needs_human_answer') })),
       details: foreign || !fitsWhat(what) ? [question] : [],
     };
     const { answer, feedback, by } = await this.requestApproval({
@@ -722,6 +721,6 @@ const methods = {
 
 module.exports = {
   answerEnds,
-  methods,
+  methods: Object.assign(methods, delegationMethods), // #1128: an agent question's hand-off to the test writer (run/delegation.js)
   stepAgentLabel,
 };
