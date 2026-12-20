@@ -379,7 +379,7 @@ function byAttention(packages) {
  */
 async function checkDependencies({ base, head, lookups = {}, now = new Date(), allowedScript = () => false, approved = [], registries = [], signal }) {
   const list = diffDependencies({ base, head, registries });
-  if (!list.length) return { kind: 'dependency_check', status: 'skipped', packages: [], message: 'No dependency added or changed: nothing to check.' };
+  if (!list.length) return { kind: 'dependency_check', status: 'skipped', skip_reason: 'no_change', packages: [], message: 'No dependency added or changed: nothing to check.' };
   const notChecked = [];
   const osv = await ask(lookups.osv, list);
   if (osv.failed) notChecked.push(`OSV (${osv.failed})`);
