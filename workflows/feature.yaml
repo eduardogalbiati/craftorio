@@ -2993,12 +2993,22 @@ steps:
         node_modules, missing permissions, network, disk): say what holds it in the report
         and never reinstall (`npm ci`): node_modules links the shared dependency cache;
         unknown = you could not tell.
+      {# #1139: the engine decides the kind from this evidence (engine/failure-kind.js), not from the label alone #}When the build or the install fails, also give the evidence: `failure_evidence` (the log's line that says
+      why, e.g. `sh: 1: cargo: not found`), `base_status` (passed | failed | not_checked: the same command in a
+      checkout of `{{ inputs.base_branch }}`, when you can run it), `base_evidence` (the base's line) and
+      `manifest_changed` (true when the branch edits a manifest or lockfile since the base). A failing install alone
+      never makes it infra: a broken manifest the branch introduced is code. `recovery`: one line, the next step.
     output_schema:
       type: object
       required: [build_status, vulnerabilities, report]
       properties:
         build_status: { type: string, enum: [success, failed] }
         failure_class: { type: string, enum: [code, infra, unknown] }
+        failure_evidence: { type: string }
+        base_status: { type: string, enum: [passed, failed, not_checked] }
+        base_evidence: { type: string }
+        manifest_changed: { type: boolean }
+        recovery: { type: string }
         vulnerabilities:
           type: object
           required: [critical, high, moderate, low]
@@ -3017,8 +3027,9 @@ steps:
         goto: verify_change
       - when: "output.build_status == 'success' and output.vulnerabilities.critical == 0 and output.vulnerabilities.high == 0"
         goto: evidence
-      # the environment, not the code: a developer round can't change it, a human can
-      - when: "output.build_status == 'failed' and output.failure_class == 'infra'"
+      # the environment, not the code: a developer round can't change it, a human can. #1139: unknown neither
+      # (engine/failure-kind.js reads the evidence: the base, the manifests, the missing tool)
+      - when: "output.build_status == 'failed' and (output | failure_kind('build_status')) != 'code'"
         goto: build_failed
       - when: "true"
         delegate:
@@ -3035,18 +3046,20 @@ steps:
         max_visits: 3
         on_exhausted: build_failed
 
-  # Reached by an infra failure (at once) or a build still blocked after 3 fix rounds.
+  # Reached by an environment or unknown failure (at once, #1139) or a build still blocked after 3 fix rounds.
   - id: build_failed
     type: human_approval
     kind: escalation   # the supervisor on call tries first
-    # from the build's failure_class: infra (the environment) or still blocked after the fix rounds
+    # from the build's kind (engine/failure-kind.js): environment, unknown, or still blocked after the fix rounds
     summary: |
-      {% if steps.build.output.build_status == 'failed' and steps.build.output.failure_class == 'infra' %}{% filter translated('engine.feature_build_failed_what_infra') %}The build failed because of the environment, not the code (no fix round was spent).{% endfilter %}{% else %}{% filter translated('engine.feature_build_failed_what') %}The build is still blocked after 3 rounds of fixes.{% endfilter %}{% endif %}
-      - Build {{ steps.build.output.build_status }}{% if steps.build.output.failure_class %} ({{ steps.build.output.failure_class }}){% endif %}: {{ steps.build.output.report | one_line(120) }}
-    recommend: "{% if steps.build.output.build_status == 'failed' and steps.build.output.failure_class == 'infra' %}retry: {% filter translated('engine.feature_build_failed_recommend_infra') %}fix the environment first (stop what holds the worktree's files), then build again.{% endfilter %}{% else %}stop: {% filter translated('engine.feature_build_failed_recommend') %}the fix rounds ran out; read the build report before resuming the run.{% endfilter %}{% endif %}"
+      {% set kind = steps.build.output | failure_kind('build_status') %}{% if kind == 'environment' %}{% filter translated('engine.feature_build_failed_what_infra') %}The build failed because of the environment, not the code (no fix round was spent).{% endfilter %}{% elif kind == 'unknown' %}{% filter translated('engine.feature_build_failed_what_unknown') %}The build failed and the run cannot tell the environment from the change (no fix round was spent).{% endfilter %}{% else %}{% filter translated('engine.feature_build_failed_what') %}The build is still blocked after 3 rounds of fixes.{% endfilter %}{% endif %}
+      - Build {{ steps.build.output.build_status }}{% if kind %} ({{ kind }}){% endif %}: {{ steps.build.output.report | one_line(120) }}
+      {% if kind %}- {{ steps.build.output | failure_brief('build_status', 'build again' | translated('engine.failure_again_build')) }}{% endif %}
+    recommend: "{% set kind = steps.build.output | failure_kind('build_status') %}{% if kind == 'environment' or kind == 'unknown' %}retry: {% filter translated('engine.feature_build_failed_recommend_infra') %}fix the environment first (stop what holds the worktree's files), then build again.{% endfilter %}{% else %}stop: {% filter translated('engine.feature_build_failed_recommend') %}the fix rounds ran out; read the build report before resuming the run.{% endfilter %}{% endif %}"
     message: |
-      {% if steps.build.output.build_status == 'failed' and steps.build.output.failure_class == 'infra' %}The build failed because of the environment, not the code (no fix round was spent):{% else %}The build is still blocked after 3 rounds of fixes:{% endif %}
-      {{ steps.build.output.report }}
+      {% set kind = steps.build.output | failure_kind('build_status') %}{% if kind == 'environment' %}The build failed because of the environment, not the code (no fix round was spent):{% elif kind == 'unknown' %}The build failed and the run cannot tell the environment from the change (no fix round was spent):{% else %}The build is still blocked after 3 rounds of fixes:{% endif %}
+      {% if kind %}{{ steps.build.output | failure_brief('build_status', 'build again' | translated('engine.failure_again_build')) }}
+      {% endif %}{{ steps.build.output.report }}
       Building again only helps once the environment is fixed (e.g. the process holding a file
       of the worktree is stopped: the orchestrator stops the ones started from the worktree).
     choices:

@@ -4,7 +4,7 @@
 // `build_change`, `build_command`, `clamp(lo, hi)`, `github_repo`, `pr_url`, `shell_quote`, `git_commits`, `git_only_on`, `git_goes_up` and `git_count_only_on` (#613), `commits_ahead`, `git_log_stat`, `git_tags`, `project_version`,
 // #580 `declared_language`, `project_has`, `project_script`, `screenshot_command`, `doc_translation`,
 // `filed_issues`, `developer_gaps`, `developer_output`, `developer_table_gaps`, `e2e_due`, `e2e_scenarios`, `suite_failures`, `missing_test_ids`, `ui_files`, `ui_files_without_view`, `visual_impact` (#1100),`acceptance_findings`, `light_path`, `screen_not_reviewed`, `check_command`, `checks_off`, `check_before_answer` (#654), `expected_docs`, `issue_numbers`,
-// `issue_lines`, `join` (#446: a missing list joins to ''), `one_line`, `secret_findings`, `secret_review`, `suite_lines`, `tests_plan_text`, `translated`; the security and releases modules' filters come from
+// `failure_kind` and `failure_brief` (#1139), `issue_lines`, `join` (#446: a missing list joins to ''), `one_line`, `secret_findings`, `secret_review`, `suite_lines`, `tests_plan_text`, `translated`; the security and releases modules' filters come from
 // the composition the run is handed at start, step-registry.js, #177, #499), `evalExpr` for `when:` conditions, and `testsPlan` (the
 // unit/E2E test inputs as the templates read them). Pure: no run state. nunjucks has no sandbox: the
 // loader's checks (`SHELL_SAFE_FILTERS`, `UNSAFE_TEMPLATE_NAMES`, #469, #474) keep templates safe.
@@ -33,6 +33,7 @@ const {
   wideChange,
 } = require('../e2e-wide');
 const expectedFiles = require('../expected-files');
+const failureKind = require('@craftorio/shared/failure-kind.cjs');
 const gateSummary = require('../gate-summary');
 const { lightPath } = require('../light-path');
 const { packageScript } = require('../package-script');
@@ -296,6 +297,16 @@ tpl.addFilter('e2e_scenarios', (output) => scenarios.scenariosMessage(output));
 // per failing test; '' when the output is not a suite's (packages/engine/engine/suite-step.js).
 //   {{ steps.suite.output | suite_failures }}
 tpl.addFilter('suite_failures', (output) => suiteStep.suiteMessage(output));
+// #1139: an agent step's failure as the engine reads it (failure-kind.js): `output | failure_kind('build_status')` is
+// environment | code | unknown ('' when the step did not fail); failure_brief(statusKey, again) the gate's line with
+// the kind, the evidence and the recovery (the agent's own recovery first)
+tpl.addFilter('failure_kind', (output, statusKey = 'build_status') => failureKind.outputFailure(output, statusKey)?.kind || '');
+tpl.addFilter('failure_brief', (output, statusKey = 'build_status', again = '') => {
+  const f = failureKind.outputFailure(output, statusKey);
+  if (!f) return '';
+  const recovery = String(output.recovery || '').trim() || failureKind.recoveryOf(f.kind, f.signal, again);
+  return I18n.t('engine.gate_failure_kind', { kind: f.kind, evidence: f.evidence.join('; ') || '-', recovery });
+});
 
 // #727: external reports in prompts. This filter does not quote a shell argument.
 tpl.addFilter('untrusted', untrustedBlock);

@@ -910,7 +910,7 @@ steps:
     transitions:
       - when: "output.build_status == 'success' and output.vulnerabilities.critical == 0 and output.vulnerabilities.high == 0"
         goto: task_check
-      - when: "output.build_status == 'failed' and output.failure_class == 'infra'"
+      - when: "output.build_status == 'failed' and (output | failure_kind('build_status')) != 'code'"
         goto: build_failed
       # a refactor upgrades no dependency: a vulnerable one is reported to you, never fixed here
       - when: "output.build_status == 'success'"

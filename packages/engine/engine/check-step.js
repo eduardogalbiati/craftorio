@@ -41,6 +41,10 @@ const { compareFindings, parseFindings } = require('./check-findings');
 const { foundChecks } = require('./check-tools');
 const { programMissing } = require('./command-missing');
 const {
+  COMMAND_MISSING,
+  MODULE_MISSING,
+} = require('@craftorio/shared/failure-kind.cjs');
+const {
   git,
   identityArgs,
 } = require('./git-exec');
@@ -91,8 +95,7 @@ function findingLines(text) {
 // exit code 127 first; the text only as the shell's own line (`sh: 1: x: not found`, `bash: line 1: x:
 // command not found`, `zsh: command not found: x`), never a check's finding like `docs: a.md: not found`.
 // cmd's text is translated: the English one only finds a command missing inside a script (#67)
-const MODULE_MISSING = /Cannot find module|MODULE_NOT_FOUND|Cannot find package/;
-const COMMAND_MISSING = /^(?:\S*\/)?(?:sh|bash|dash|zsh|ksh)(?::| \d+:)? (?:line \d+: |\d+: )?(?:\S+: (?:command )?not found|command not found: \S+)\s*$|is not recognized as an internal or external command/m;
+// #1139: the patterns are packages/shared/failure-kind.cjs's, shared with the Probe and the build and CI gates
 // a stack trace's lines: never the cause of a gate's brief
 const STACK_NOISE = /^\s*(at |Require stack|- \/|- [A-Za-z]:\\|\^+\s*$|code: |requireStack|throw |Node\.js v|[{}[\]]+,?\s*$)|node:internal/;
 const CAUSE_MAX = 240;

@@ -282,7 +282,7 @@ steps:
       - when: "output.build_status == 'success' and output.vulnerabilities.critical == 0 and output.vulnerabilities.high == 0"
         goto: evidence
       # the environment, not the code: a developer round can't change it, a human can
-      - when: "output.build_status == 'failed' and output.failure_class == 'infra'"
+      - when: "output.build_status == 'failed' and (output | failure_kind('build_status')) != 'code'"
         goto: build_failed
       - when: "true"
         delegate:
@@ -300,8 +300,9 @@ steps:
   build_failed:
     kind: escalation   # the supervisor on call tries first
     message: |
-      {% if steps.build.output.build_status == 'failed' and steps.build.output.failure_class == 'infra' %}The build failed because of the environment, not the code (no fix round was spent):{% else %}The build is still blocked after 3 rounds of fixes:{% endif %}
-      {{ steps.build.output.report }}
+      {% set kind = steps.build.output | failure_kind('build_status') %}{% if kind == 'environment' %}The build failed because of the environment, not the code (no fix round was spent):{% elif kind == 'unknown' %}The build failed and the run cannot tell the environment from the change (no fix round was spent):{% else %}The build is still blocked after 3 rounds of fixes:{% endif %}
+      {% if kind %}{{ steps.build.output | failure_brief('build_status', 'build again' | translated('engine.failure_again_build')) }}
+      {% endif %}{{ steps.build.output.report }}
       Building again only helps once the environment is fixed (e.g. the process holding a file
       of the worktree is stopped: the orchestrator stops the ones started from the worktree).
       A missing module from a broken dependency-cache link (another run changed the shared entry)

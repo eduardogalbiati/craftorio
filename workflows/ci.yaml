@@ -395,7 +395,7 @@ steps:
       # without CI proof to release_gate, or stop)
       - when: "output.ci_status == 'untested'"
         goto: ci_gate
-      - when: "output.ci_status == 'failed' and output.failure_class == 'infra'"
+      - when: "output.ci_status == 'failed' and (output | failure_kind('ci_status')) != 'code'"
         goto: ci_gate
       - when: "output.ci_status == 'failed'"
         goto: change

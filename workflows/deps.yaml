@@ -453,17 +453,26 @@ steps:
       (e.g. `npm ls --all`, `pip check`, `go mod verify`, `cargo fetch --locked`).
       When the install fails, set failure_class: code = a commit on the branch can fix it (the lockfile, a
       version constraint); infra = no commit can (network, a locked file, permissions); unknown = you could not tell.
+      {# #1139 #}When the install fails, also give `failure_evidence` (the log's line that says why), `base_status` (passed |
+      failed | not_checked: the same command on `{{ inputs.base_branch }}`), `base_evidence` and `manifest_changed`
+      (true: the update edits a manifest or lockfile). The engine decides the kind from them: a manifest the update
+      broke is code; the same tool missing on the base too is the environment. `recovery`: one line, the next step.
     output_schema:
       type: object
       required: [install_status, report]
       properties:
         install_status: { type: string, enum: [success, failed] }
         failure_class:  { type: string, enum: [code, infra, unknown] }
+        failure_evidence: { type: string }
+        base_status: { type: string, enum: [passed, failed, not_checked] }
+        base_evidence: { type: string }
+        manifest_changed: { type: boolean }
+        recovery: { type: string }
         report:         { type: string }
     transitions:
       - when: "output.install_status == 'success'"
         goto: build
-      - when: "output.failure_class == 'infra'"
+      - when: "(output | failure_kind('install_status')) != 'code'"
         goto: build_failed
       - when: "true"
         goto: update
@@ -484,12 +493,21 @@ steps:
          version it changed); a vulnerability already on the base goes in `report`, never in `vulnerabilities`.
       When the build fails, set failure_class: code = a commit on the branch can fix it; infra = no commit can
       (a locked file, permissions, network, disk); unknown = you could not tell.
+      {# #1139 #}When the build fails, also give `failure_evidence` (the log's line that says why), `base_status` (passed |
+      failed | not_checked: the same command on `{{ inputs.base_branch }}`), `base_evidence` and `manifest_changed`
+      (true: the update edits a manifest or lockfile). The engine decides the kind from them: a manifest the update
+      broke is code; the same tool missing on the base too is the environment. `recovery`: one line, the next step.
     output_schema:
       type: object
       required: [build_status, vulnerabilities, report]
       properties:
         build_status:  { type: string, enum: [success, failed] }
         failure_class: { type: string, enum: [code, infra, unknown] }
+        failure_evidence: { type: string }
+        base_status: { type: string, enum: [passed, failed, not_checked] }
+        base_evidence: { type: string }
+        manifest_changed: { type: boolean }
+        recovery: { type: string }
         vulnerabilities:
           type: object
           required: [critical, high, moderate, low]
@@ -503,7 +521,7 @@ steps:
       - when: "output.build_status == 'success' and output.vulnerabilities.critical == 0 and output.vulnerabilities.high == 0"
         goto: suite
       # the environment, not the code: a developer round can't change it, a human can
-      - when: "output.build_status == 'failed' and output.failure_class == 'infra'"
+      - when: "output.build_status == 'failed' and (output | failure_kind('build_status')) != 'code'"
         goto: build_failed
       # #284: a major upgrade that breaks the build gets the same rounds as one that breaks the tests
       - when: "output.build_status == 'failed' and steps.update.output.major and (vars.major_rounds or 0) | int < inputs.max_major_rounds | int"
