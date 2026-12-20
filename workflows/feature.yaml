@@ -956,13 +956,33 @@ steps:
       {% if ((inputs.docs_folder or 'docs/work') ~ '/') in (inputs.task or '') %}The task is an accepted document's path (#648, enrich-issue){% if inputs.docs_repo %} in the documents repository {{ inputs.docs_repo }}{% endif %}: read it, it is the task; the images and HTML files of its folder are the mockups of its screens.{% endif %}
       {% if inputs.issues | length > 1 %}This run implements these issues together: {% for u in inputs.issues %}{{ u }} {% endfor %}{% endif %}
 
-      {% if steps.red_check.output and steps.red_check.output.status == 'broken' %}
+      {% if not delegation and steps.red_check.output and steps.red_check.output.status == 'broken' %}
       The orchestrator ran your acceptance tests and some cannot run at all:
       {{ steps.red_check.output.message | untrusted('suite-output') }}
       Fix those files (a syntax error, a wrong import path, a crash before the tests) on the same
       branch, commit, and answer again in full. They must load and fail on the missing behaviour.
       {% endif %}
-      {% if previous_step == 'developer_check' %}
+      {% if delegation %}
+      {# #1128: the owner handed the developer's question to you (develop's delegation) #}
+      {% set prev = steps.acceptance_tests.output %}
+      The {{ delegation.agent }} could not finish a change because it needs a file only you may edit
+      (an acceptance test or its support files), and the owner handed the request to you. Its question:
+      {{ delegation.question | untrusted('agent-text') }}
+      {% if delegation.paths | length %}The files involved: {{ delegation.paths | join(', ') }}.
+      {% endif %}{% if delegation.owner %}The owner adds:
+      <owner_request>
+      {{ delegation.owner }}
+      </owner_request>
+      {% endif %}{% if steps.rule_check.output and steps.rule_check.output.status == 'fail' %}The rule checks that fail:
+      {{ steps.rule_check.output.message | untrusted('suite-output') }}
+      {% endif %}
+      Make only that change, in your test and support files (never production code: this turn refuses
+      it), keep what the tests check, commit it on the run's branch (it already exists: stay on it,
+      never fetch, pull or push) and set `committed: true` with the hash in `commit`. The rule checks
+      run again on your commit, then the developer. When the request is wrong or you cannot make it,
+      change nothing, set `committed: false` and say why in `summary`: the owner sees it.
+      Keep `tests_added`{% if inputs.e2e_tests != 'off' %} and `e2e_files`{% endif %} the complete lists: so far {{ ((prev.tests_added if prev else []) or []) | join(', ') or 'none' }}{% if inputs.e2e_tests != 'off' %}; {{ ((prev.e2e_files if prev else []) or []) | join(', ') or 'none' }}{% endif %}.
+      {% elif previous_step == 'developer_check' %}
       {% set prev = steps.acceptance_tests.output %}
       This visit comes from the owner's validation gate: the owner tried the developer's change and
       asks for changes (change request {{ steps.developer_check.visits }}):
@@ -1261,6 +1281,15 @@ steps:
     agent: developer
     # #567: the developer may ask the owner (needs_human) when a choice is theirs to make
     ask_human: true
+    # #1128: a fix that needs a file the developer may not edit (an acceptance test, e2e-suites.json): its
+    # question asks for the hand-off (needs_human.delegate: test_writer) and the engine offers the owner its
+    # own choice; the test writer's commit goes back through the rule checks (rule_check), develop does not
+    # run before. One per check round; otherwise the gate says why and offers check_failed or stop
+    delegation:
+      test_writer: acceptance_tests
+      then: rule_check
+      blocked: check_failed
+      when: "not no_test_command"
     # {{ test_map }}: the checkout's code → tests map (#219), for the tests of the files it changes
     test_map: true
     # #49: only on the turn a finding sends back, as the prompt below: on every turn it would push the develop
@@ -1380,7 +1409,9 @@ steps:
       The orchestrator ran the project's rule checks after your commit (#404), and they fail:
       {{ steps.rule_check.output.message }}
       Fix what they report in the production code or the docs (never weaken a rule or an acceptance
-      test), run the check command again, commit, and answer again in full.
+      test), run the check command again, commit, and answer again in full. A finding only a file you
+      may not edit fixes (an acceptance test or its support files, such as `e2e-suites.json`): ask in
+      `needs_human` with `delegate: test_writer` and the files in `paths` (no option of your own for it).
       {% endif %}
       {% if previous_step in ['secret_scan', 'secret_found'] %}{{ steps.secret_scan.output | secret_findings(inputs.base_branch) }}
       {% endif %}
@@ -1691,8 +1722,9 @@ steps:
   # It is the last agent-less step after develop (after testid_check and the screenshots), just
   # before the owner's gate or the review; a project without a check command never reaches it.
   # Findings go back to the developer, at most twice per review round (a pass resets the count),
-  # then to the owner at check_failed; never to the test writer. The suite still runs every test,
-  # the rule tests included.
+  # then to the owner at check_failed; never to the test writer directly (#1128: only when the owner
+  # hands develop's question to it, develop's delegation). The suite still runs every test, the rule
+  # tests included.
   - id: rule_check
     fragment: check-pipeline
     transitions:
