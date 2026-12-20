@@ -87,8 +87,7 @@ const {
 const { methods: accountsMethods } = require('./run/accounts');
 const { runCost } = require('@craftorio/shared/session-cost');
 const { childRunCost, childRunTotal, methods: costsMethods } = require('./run/costs');
-const { methods: gatesMethods, stepAgentLabel } = require('./run/gates');
-const { methods: delegationMethods } = require('./run/delegation');
+const { methods: gatesMethods, stepAgentLabel } = require('./run/gates'), { methods: delegationMethods } = require('./run/delegation');
 const { correctionPushed } = require('./run/corrections'); // #646
 const { methods: supervisionMethods } = require('./run/supervision');
 const { methods: checkoutMethods } = require('./run/checkout');
@@ -969,8 +968,7 @@ const mixin = (proto, ...sets) => {
 mixin(WorkflowRun.prototype,
   outputsMethods,
   transitionsMethods,
-  gatesMethods,
-  delegationMethods,
+  gatesMethods, delegationMethods, // #1128: run/delegation.js, the delegated answer to an agent's question
   sessionsMethods,
   turnsMethods,
   accountsMethods,
