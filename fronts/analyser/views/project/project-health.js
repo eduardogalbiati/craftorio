@@ -426,17 +426,18 @@
   }
 
   // #202: the code files left without a measure, each with why (lizard missing or silent, or an HTML file's inline
-  // scripts, which nothing measures), folded under one line; shown whether or not the prompt is
+  // scripts that failed to parse), folded under one line; shown whether or not the prompt is
   const UNMEASURED_SHOWN = 50;
   function unmeasuredListHtml(model) {
     const uc = model?.complexity?.unmeasured_code;
     const files = uc?.files || [];
     if (!files.length) return '';
-    const why = (f) => t(!f.lizard ? 'project_architecture.unmeasured_reason_inline' : uc.lizard_installed ? 'project_architecture.unmeasured_reason_lizard' : 'project_architecture.unmeasured_reason_no_lizard');
+    const label = files.some((f) => f.partial) ? 'project_architecture.unmeasured_files_incomplete' : 'project_architecture.unmeasured_files';
+    const why = (f) => f.partial ? t('project_architecture.unmeasured_reason_partial') : t(!f.lizard ? 'project_architecture.unmeasured_reason_inline' : uc.lizard_installed ? 'project_architecture.unmeasured_reason_lizard' : 'project_architecture.unmeasured_reason_no_lizard');
     const rows = files.slice(0, UNMEASURED_SHOWN).map((f) => `<li data-testid="architecture-unmeasured-file"><code class="mono" title="${esc(f.file)}">${esc(f.file)}</code> <span class="small muted">${esc(why(f))}</span></li>`).join('');
     const more = files.length > UNMEASURED_SHOWN ? `<li class="small muted">…</li>` : '';
     return `<details class="card arch-unmeasured" data-testid="architecture-unmeasured">
-      <summary><b>${esc(plural(files.length, 'project_architecture.unmeasured_files'))}</b></summary>
+      <summary><b>${esc(plural(files.length, label))}</b></summary>
       <ul class="small">${rows}${more}</ul>
     </details>`;
   }

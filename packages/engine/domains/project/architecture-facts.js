@@ -13,7 +13,7 @@
 // not measured, the tools they need and how to install lizard (`pip install lizard`).
 // #202: and complexity.unmeasured_code (architecture-model.js unmeasuredCode): the code files lizard would measure,
 // whether lizard is on this machine (CRAFTORIO_E2E_CLI_MISSING=lizard hides it in simulation), its one-click
-// install command here (install-commands.js), and the HTML files whose inline scripts nothing measures.
+// install command here (install-commands.js), and the HTML files with unparsed inline scripts.
 // The project's own quality gate (complexity, coverage, duplication in its CI or package.json) is
 // listed with each input measured (its own report found), pending (configured, no report) or
 // missing; missing evidence is never shown as clean.
@@ -49,6 +49,7 @@ const {
   measures,
   measureSource,
 } = require('@craftorio/shared/code-complexity');
+const { measureInline } = require('./inline-javascript');
 const { resolveCommand } = require('../../engine/providers');
 const {
   installCommand,
@@ -186,31 +187,39 @@ function parseBlobs(buffer, paths) {
 // the build output and vendored code, never measured (#202: nor listed as unmeasured inline scripts)
 const NOT_MEASURED = [...DEFAULT_EXCLUDES.build, ...DEFAULT_EXCLUDES.vendored].map(globRe);
 const notMeasured = (p) => NOT_MEASURED.some((re) => re.test(p));
+const HTML_FILE = /\.html?$/i;
 async function measureInApp(folder, commit, files) {
-  const paths = files.map((f) => f.path).filter((p) => measures(p) && !notMeasured(p));
+  const paths = files.map((f) => f.path).filter((p) => (measures(p) || HTML_FILE.test(p)) && !notMeasured(p));
   const functions = [];
   const measured = [];
+  const incomplete = [];
   let parsed = 0;
   for (const [file, text] of Object.entries(await readBlobs(folder, commit, paths))) {
-    // the parse is synchronous: let the app's other work run between batches of files
+    // The parse is synchronous: let the app's other work run between batches of files.
     if (++parsed % PARSE_BATCH === 0) await new Promise((resolve) => setImmediate(resolve));
+    const html = HTML_FILE.test(file);
     try {
-      for (const f of measureSource(text, { file })) functions.push({ file, name: f.name, line: f.line, complexity: f.complexity, length: f.lines });
+      const result = html ? measureInline(text, file) : { measured: true, incomplete: false, functions: measureSource(text, { file }) };
+      if (result.incomplete) incomplete.push(file);
+      if (!result.measured) continue;
+      for (const f of result.functions) functions.push({ file, name: f.name, line: f.line, complexity: f.complexity, length: f.lines });
       measured.push(file);
-    } catch { /* not measured */ }
+    } catch {
+      if (html) incomplete.push(file);
+    }
   }
-  return { functions, files: measured };
+  return { functions, files: measured, incomplete };
 }
 
 // The app's own measure (JavaScript, TypeScript) and lizard's for the other languages: { tool,
 // metric, functions, files, check, reason, install } (reason / install: why lizard did not measure
 // the other languages, and how to install it), or lizard's own result when the app measured nothing
 // #202: both carry what the Quality tab's "install lizard?" prompt needs: lizard_installed and inline_scripts (the
-// HTML files with inline scripts); lizard's install command is added per answer (withLizardInstall), not kept.
+// HTML files with unparsed inline scripts); lizard's install command is added per answer (withLizardInstall), not kept.
 async function measureComplexity(folder, commit, files) {
   const lizardFound = simulatedState('lizard') !== 'missing' && !!resolveCommand('lizard');
-  const [own, lizard, inline] = await Promise.all([measureInApp(folder, commit, files), measureLizard(folder, commit, lizardFound), inlineScripts(folder, commit, files)]);
-  const prompt = { lizard_installed: lizardFound, inline_scripts: inline };
+  const [own, lizard] = await Promise.all([measureInApp(folder, commit, files), measureLizard(folder, commit, lizardFound)]);
+  const prompt = { lizard_installed: lizardFound, inline_scripts: own.incomplete };
   if (!own.files.length) return { ...lizard, ...prompt };
   // lizard keeps the files the app did not measure (other languages, and JS/TS it could not parse)
   const ownFiles = new Set(own.files);
@@ -218,19 +227,6 @@ async function measureComplexity(folder, commit, files) {
   const functions = [...own.functions, ...others];
   const tool = lizard.functions ? 'the app (JavaScript, TypeScript) and lizard' : 'the app (JavaScript, TypeScript)';
   return { tool, metric: 'cyclomatic', functions, files: own.files, check: checkComplexity(functions), reason: lizard.reason || null, install: lizard.install || null, ...prompt };
-}
-
-// #202: the HTML files at `commit` with an inline JavaScript <script> (code nothing measures), outside the
-// excluded folders; data blocks (type="application/ld+json", "text/template"...) are not code
-const HTML_FILE = /\.html?$/i;
-const INLINE_SCRIPT = /<script\b([^>]*)>\s*[^<\s]/gi;
-const SCRIPT_TYPE = /\btype\s*=\s*["']?([^"'\s>]+)/i;
-const JS_TYPE = /^(?:module|(?:text|application)\/(?:x-)?(?:java|ecma)script)$/i;
-const inlineCode = (attrs) => !/\bsrc\s*=/i.test(attrs) && (!SCRIPT_TYPE.test(attrs) || JS_TYPE.test(SCRIPT_TYPE.exec(attrs)[1]));
-async function inlineScripts(folder, commit, files) {
-  const paths = files.map((f) => f.path).filter((p) => HTML_FILE.test(p) && !notMeasured(p));
-  const texts = await readBlobs(folder, commit, paths);
-  return Object.keys(texts).filter((p) => [...texts[p].matchAll(INLINE_SCRIPT)].some((m) => inlineCode(m[1]))).sort();
 }
 
 // #202: the facts' answer with lizard's install on this machine, probed now (python-probe.js) rather than kept

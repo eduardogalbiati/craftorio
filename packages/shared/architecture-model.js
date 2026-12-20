@@ -100,7 +100,7 @@
     '.tsx': 'TSX',
   };
   const lizardLanguage = (extension) => LIZARD_NAMES[extension] || LANGUAGES[extension];
-  const INLINE_SCRIPT_REASON = 'its inline <script> blocks are not measured: neither the app nor lizard reads code inside HTML';
+  const INLINE_SCRIPT_REASON = 'one or more inline <script> blocks could not be parsed';
 
   // `{a => b}/c` or `a => b` (a --numstat rename) → [old, new]
   function splitRename(p) {
@@ -362,7 +362,7 @@
   // lizard reads), extensions and languages (theirs, sorted by extension), lizard_installed, install (lizard's
   // install command on the engine's machine: null here, the engine adds it to each answer), files: [{ file,
   // extension, lizard, reason }] (also the HTML files
-  // with inline scripts, which nothing measures, outside the count) }
+  // with unparsed inline scripts, outside the count) }
   function unmeasuredCode(input, rows) {
     const lizardInstalled = !!(input && input.lizard_installed);
     const reason = lizardInstalled ? 'lizard did not measure it' : 'lizard is not installed';
@@ -375,9 +375,9 @@
     const extensions = [...new Set(files.map((f) => f.extension))].sort();
     const languages = [...new Set(extensions.map(lizardLanguage))];
     const count = files.length;
-    const kept = new Set(rows.map((r) => r.file));
+    const kept = new Map(rows.map((r) => [r.file, r]));
     for (const file of (input && input.inline_scripts) || []) {
-      if (kept.has(file)) files.push({ file, extension: extensionOf(file), lizard: false, reason: INLINE_SCRIPT_REASON });
+      if (kept.has(file)) files.push({ file, extension: extensionOf(file), lizard: false, partial: kept.get(file).complexity !== null, reason: INLINE_SCRIPT_REASON });
     }
     return { count, extensions, files, install: null, languages, lizard_installed: lizardInstalled };
   }

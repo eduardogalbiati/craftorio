@@ -99,16 +99,37 @@ test('#202 a project with only .js and .ts files: nothing unmeasured, nothing to
   assert.deepEqual(u.files.map((f) => f.file), []);
 });
 
-test('#202 an HTML file\'s inline scripts are listed as not measured, with a reason, and not counted for lizard', async (t) => {
+test('HTML scripts contribute functions at their original file and line, independently of lizard', async (t) => {
   const model = await readWith(t, { 'src/a.js': JS, 'web/index.html': HTML });
+  const html = model.files.find((f) => f.file === 'web/index.html');
+  assert.equal(html.functions, 1);
+  assert.equal(html.complexity, 2);
+  assert.equal(model.complexity.functions, 2);
+  const fn = model.complexity.check.longest.find((f) => f.file === html.file);
+  assert.equal(fn.name, 'go');
+  assert.equal(fn.line, 4);
+  assert.deepEqual(unmeasuredOf(model).files, []);
+});
+
+test('HTML alone: bad scripts leave valid siblings measured and do not suggest lizard', async (t) => {
+  const source = [
+    '<script>function bad(</script>',
+    '<script type="module"',
+    '  data-label=">">export function twice(x){return x ? 2*x : 0}</script>',
+    '<script>function bad(</script>',
+    '<script>\r\nfunction last() {}</script>',
+  ].join('\r\n');
+  const model = await readWith(t, { 'app.htm': source, 'invalid.html': '<script>function oops(</script>' });
+  const app = model.files.find((f) => f.file === 'app.htm');
+  assert.equal(app.complexity, 3);
+  assert.equal(app.functions, 2);
+  assert.equal(model.files.find((f) => f.file === 'invalid.html').complexity, null);
+  const lines = model.complexity.check.longest.map((f) => f.line).sort();
+  assert.deepEqual(lines, [3, 6]);
   const u = unmeasuredOf(model);
-  const html = u.files.find((f) => f.file === 'web/index.html');
-  assert.ok(html, `web/index.html is listed: ${JSON.stringify(u.files)}`);
-  assert.equal(html.lizard, false);
-  assert.equal(typeof html.reason, 'string');
-  assert.ok(html.reason.trim().length > 0, 'a reason');
-  assert.match(html.reason, /script/i, html.reason);
-  assert.equal(u.count, 0, 'lizard would not measure it: nothing to ask for');
+  assert.equal(u.count, 0);
+  assert.deepEqual(u.files.map((f) => [f.file, f.lizard, f.partial]), [['app.htm', false, true], ['invalid.html', false, false]]);
+  for (const f of u.files) assert.match(f.reason, /script/i);
 });
 
 // a fake lizard: prints lizard --csv lines for the .tsx and .jsx files (NLOC, CCN, token, PARAM, length, location,
