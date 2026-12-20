@@ -13,7 +13,7 @@
 //   conflict that appears, a new review comment / change request, the base moved with the PR behind. The same event
 //   never wakes twice (keys in the memory); a new head starts over (the agent's fix: wait for its checks), and so do
 //   jobs that run again on the same head (a re-run). A failed job's log still missing once every job finished is
-//   waited for a few polls, then the agent is woken saying it could not be read (a commit status, an external CI),
+//   waited for a few polls, then the agent is woken saying it could not be read (e.g. external CI). Commit statuses have no job log and skip this wait,
 //   with each way the engine tried and why it failed (#639).
 //   An infrastructure failure (classifyFailure) is re-run once per head and job (action 'rerun'), no agent.
 //   #697: red jobs whose only failures are the project's known flaky tests (flaky-tests.js ciFlakyRerun) are
@@ -64,7 +64,7 @@ function ciOf(snap) {
   const jobs = Array.isArray(snap.jobs) ? snap.jobs : [];
   const running = jobs.filter((j) => j.status !== 'completed');
   const failed = jobs.filter((j) => j.status === 'completed' && failedJob(j));
-  return { jobs, running, failed, noLog: failed.filter((j) => !j.log_available) };
+  return { jobs, running, failed, noLog: failed.filter((j) => !j.log_available && !j.commit_status) };
 }
 
 // #729: the waiting states that carry the Oracle's advice ("nothing to decide yet", wait-probe.js noteWaitAdvice)
@@ -90,7 +90,9 @@ function ciWaiting(ci, newHead) {
 
 // #639: a job with nothing readable says each way the engine tried and why it failed, and what the agent does then
 /** @param {any} j */
-const unreadable = (j) => `${j.name}: the log could not be read (a commit status, an external CI or an expired log)${j.url ? `: ${j.url}` : ''}${
+const unreadable = (j) => j.commit_status
+  ? `${j.name}: commit status (no job log)${j.url ? `: ${j.url}` : ''}`
+  : `${j.name}: the log could not be read (an external CI or an expired log)${j.url ? `: ${j.url}` : ''}${
   Array.isArray(j.log_tried) && j.log_tried.length
     ? `\nWays tried:\n${j.log_tried.map((/** @type {any} */ x) => `- ${x.source}: ${x.why}`).join('\n')}\nRun this job's tests on this computer before asking the person.`
     : ''}`;
@@ -311,7 +313,8 @@ function githubSnapshot({ pr, logs = {} }) {
     const status = bucket !== 'pending' ? 'completed' : ['QUEUED', 'PENDING', 'WAITING', 'REQUESTED', 'EXPECTED'].includes(String(c.status || c.state || '').toUpperCase()) ? 'queued' : 'in_progress';
     const raw = lower(c.conclusion || c.state);
     const conclusion = bucket === 'pending' ? null : bucket === 'fail' ? (raw === 'cancelled' ? 'cancelled' : 'failure') : raw === 'skipped' ? 'skipped' : 'success';
-    return { id: name, name, url: String(c.detailsUrl || c.targetUrl || ''), status, conclusion, ...(bucket === 'fail' ? logOf(logs, name) : { log_available: false, log: null }) };
+    const commitStatus = c.__typename === 'StatusContext' || (!c.name && !!c.context);
+    return { ...(commitStatus ? { commit_status: true } : {}), id: name, name, url: String(c.detailsUrl || c.targetUrl || ''), status, conclusion, ...(bucket === 'fail' ? logOf(logs, name) : { log_available: false, log: null }) };
   });
   const comments = [
     ...(pr.comments || []).map((/** @type {any} */ c) => ({ id: String(c.id), ref: String(c.url || '').split('#')[1] || null, author: c.author?.login || '?', body: String(c.body || ''), kind: 'comment' })),

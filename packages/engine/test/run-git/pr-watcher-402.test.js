@@ -433,3 +433,22 @@ test('#402 a GitLab MR goes through the same watcher: failed + running is pendin
   assert.equal(rs[0].status, 'pending');
   assert.equal(rs[1].event?.kind, 'ci_failed');
 });
+
+test('GitHub commit statuses do not wait for a job log or hide a failed check', () => {
+  const { githubSnapshot } = load();
+  const status = { __typename: 'StatusContext', context: 'ci/tested', state: 'FAILURE' };
+  const unit = checkRun('unit (ubuntu-latest, 2/3)', 'COMPLETED', 'FAILURE');
+  const summary = checkRun('test', 'COMPLETED', 'FAILURE');
+  const snapOf = (checks, logs = {}) => githubSnapshot({ pr: ghPr({ statusCheckRollup: checks }), logs });
+  const only = pollAll([snapOf([status])])[0];
+  assert.equal(only.wake, true);
+  assert.equal(only.failure_class, 'unknown');
+  assert.match(only.failure_log, /ci\/tested: commit status/);
+  const failed = snapOf([unit, summary, status], { [unit.name]: TEST_LOG, test: 'CI failed' });
+  const [first, next] = pollAll([failed, failed]);
+  assert.equal(first.wake, true);
+  assert.match(first.failure_log, /AssertionError/);
+  assert.equal(next.wake, false);
+  assert.equal(pollAll([snapOf([unit, status])])[0].wake, false);
+  assert.equal(pollAll([snapOf([status, checkRun('lint', 'IN_PROGRESS')])])[0].wake, false);
+});
