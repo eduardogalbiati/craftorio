@@ -38,19 +38,13 @@ function renderRunGates() {
       : `data-choice="${esc(c.id)}"${c.intent ? ` data-intent="${esc(c.intent)}" title="${esc(c.title)}"` : ''}${c.feedback_required ? ' data-needs-text="1"' : ''} data-testid="run-gate-choice"`)) + (validation ? '' : window.GateOracle?.gateOracleButtonHtml(g) || '');
     // the text field: open when optional; closed until "Ask for changes" (an answer that needs it) is clicked
     const field = gateFeedbackHtml(g, { textareaClass: 'run-gate-feedback', rows: 3, fallback: t('run.instructions_optional') });
-    // a report (#290: the release summary), then the release notes (#224: a release's Ship gate) lead, as Markdown, above the rest of the message
-    const parts = typeof gateReportParts === 'function' ? gateReportParts(g) : { reportHtml: '', message: g.message || '' };
-    const notes = window.gateNotesParts?.(g.run_id || g.runId, parts.message) || { notesHtml: '', message: parts.message }, message = `<pre class="run-gate-message" data-testid="run-gate-message">${esc(notes.message.replace(/[✖✔]\s?/g, ''))}</pre>`;
-    // #30: a check_environment gate says its cause in one line, in the interface language, instead of its card
-    const envText = typeof gateEnvironmentText === 'function' ? gateEnvironmentText(g) : '';
-    // #166: the "New dependency" gate's packages lead its card; #438: the card in its fixed shape, Details last
-    const card = envText ? `<p class="gate-card-what" data-testid="check-environment-message">${esc(envText)}</p>` : (typeof gateDependenciesHtml === 'function' ? gateDependenciesHtml(g) : '') + gateCardHtml(g.run_id, g, { decisionOnly: validation, deferTurns: ci });
+    const { parts, notes, message, envText, card } = runGateContent(g, validation, ci);
     const analysis = `<div class="small hidden" data-gate-analysis="${esc(g.approval_id)}"><b>${t('run.oracle_gate_analysis')}</b><p class="gate-card-what" data-testid="gate-oracle-analysis"></p></div>`;
     const turns = validation || ci ? window.gateNextTurnsHtml?.(g.run_id, g) || '' : '';
     const tools = gateToolsHtml(g, { previewOnly: validation });
     // Keep the decision and its consequences visible. Diagnostics stay available in Details.
     const technical = ci ? analysis + tools : '';
-    const main = `<div class="run-gate-head"><b>${ci ? t('run.banner_question') : t('run.approval_required')}</b>${validation || ci ? '' : window.gateStatusBadgeHtml?.(g) || ''}<span class="muted small mono"><span data-gate-run-label>${esc(label)}</span>${esc(`step: ${g.step_id}`)}</span></div>
+    const main = `${runGateHeadHtml(g, label, validation, ci)}
       ${card}${ci ? '' : analysis}${validation || ci ? '' : tools}<div class="row gate-choices run-gate-actions">${buttons}</div>${field}${envText ? gateFooterHtml({ ...g, message: '', brief: null, shape: g.shape && { ...g.shape, details: [] } }) : gateFooterHtml(g, technical + turns + parts.reportHtml + notes.notesHtml, { fullHtml: message, tools: validation ? tools : '' })}`;
     const side = validation ? '' : gateSideHtml(g), rec = gateShapeOf(g).recommend?.key;
     return `<div class="run-gate ${gateStatusClass(g)}${ci ? ' run-ci-decision' : ''}${validation ? ' run-validation' : ''}${side ? ' run-gate-wide' : ''}" data-testid="run-gate" data-approval="${esc(g.approval_id)}" data-run="${esc(g.run_id)}"${rec ? ` data-recommend="${esc(rec)}"` : ''}>${side ? `<div class="run-gate-main">${main}</div>${side}` : main}</div>`;
@@ -64,6 +58,25 @@ function renderRunGates() {
   } else mountGateSides(box);
   paintGateApps();
   paint();
+}
+
+// A gate card's content (split from renderRunGates for the complexity limit): a report (#290: the release summary),
+// then the release notes (#224: a release's Ship gate) lead, as Markdown, above the rest of the message; #30: a
+// check_environment gate says its cause in one line instead of its card; #166: the "New dependency" gate's
+// packages lead its card; #438: the card in its fixed shape, Details last.
+function runGateContent(g, validation, ci) {
+  const parts = typeof gateReportParts === 'function' ? gateReportParts(g) : { reportHtml: '', message: g.message || '' };
+  const notes = window.gateNotesParts?.(g.run_id || g.runId, parts.message) || { notesHtml: '', message: parts.message };
+  const message = `<pre class="run-gate-message" data-testid="run-gate-message">${esc(notes.message.replace(/[✖✔]\s?/g, ''))}</pre>`;
+  const envText = typeof gateEnvironmentText === 'function' ? gateEnvironmentText(g) : '';
+  const card = envText ? `<p class="gate-card-what" data-testid="check-environment-message">${esc(envText)}</p>` : (typeof gateDependenciesHtml === 'function' ? gateDependenciesHtml(g) : '') + gateCardHtml(g.run_id, g, { decisionOnly: validation, deferTurns: ci });
+  return { parts, notes, message, envText, card };
+}
+
+// A gate card's heading: the question (a CI decision) or "Approval required", the status badge, the run and the step
+function runGateHeadHtml(g, label, validation, ci) {
+  const badge = validation || ci ? '' : window.gateStatusBadgeHtml?.(g) || '';
+  return `<div class="run-gate-head"><b>${ci ? t('run.banner_question') : t('run.approval_required')}</b>${badge}<span class="muted small mono"><span data-gate-run-label>${esc(label)}</span>${esc(`step: ${g.step_id}`)}</span></div>`;
 }
 
 // A click on a gate card's button answers that gate (true/false or a choice id) with the run's id,
@@ -423,40 +436,6 @@ function inputValueCell(v) {
   const long = full.length > 200 || full.includes('\n');
   const text = looksLikePath(line) ? `<span class="kv-path"><bdi>${esc(line)}</bdi></span>` : esc(line);
   return long ? `<dd class="kv-line" data-full="${esc(full)}">${text}</dd>` : `<dd class="kv-line" title="${esc(full)}">${text}</dd>`;
-}
-
-// One floating popover for elements with data-full (long run inputs): scrollable, stays open while
-// the mouse moves into it, so a task of thousands of characters stays readable.
-function initFullTextPopover() {
-  const pop = document.createElement('div');
-  pop.className = 'full-pop hidden';
-  document.body.appendChild(pop);
-  let owner = null;
-  let timer = null;
-  const hide = () => { clearTimeout(timer); timer = setTimeout(() => { pop.classList.add('hidden'); owner = null; }, 200); };
-  document.addEventListener('mouseover', (e) => {
-    const el = e.target.closest?.('[data-full]');
-    if (el || pop.contains(e.target)) clearTimeout(timer);
-    if (!el || el === owner) return;
-    owner = el;
-    pop.textContent = el.dataset.full;
-    pop.classList.remove('hidden');
-    const b = el.getBoundingClientRect();
-    const w = Math.min(560, window.innerWidth - 24);
-    pop.style.width = `${w}px`;
-    pop.style.left = `${Math.max(12, Math.min(b.left, window.innerWidth - w - 12))}px`;
-    const below = window.innerHeight - b.bottom - 12;
-    pop.style.maxHeight = `${Math.max(below, b.top - 12, 120)}px`;
-    if (below >= Math.min(pop.scrollHeight, 240) || below >= b.top) { pop.style.top = `${b.bottom + 4}px`; pop.style.bottom = ''; }
-    else { pop.style.top = ''; pop.style.bottom = `${window.innerHeight - b.top + 4}px`; }
-  });
-  document.addEventListener('mouseout', (e) => {
-    const from = e.target.closest?.('[data-full]') || (pop.contains(e.target) ? pop : null);
-    if (!from) return;
-    const to = e.relatedTarget;
-    if (to && (pop.contains(to) || to.closest?.('[data-full]') === owner)) return;
-    hide();
-  });
 }
 
 // The run's chain (#134): "→ then: <workflow>" on the first run, "← from <run>" on the next one, the

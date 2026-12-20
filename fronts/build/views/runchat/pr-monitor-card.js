@@ -390,18 +390,22 @@
     else if (failed || fixing) failedBanner(b, view.prMonitor && !fixing && !automatic);
     else if (view.prMonitor && !draft && (changes || review || canMerge)) reviewBanner(b, card, changes, review);
     else if (automatic) b.text = label('automatic');
-    if (ctx?.gateId && !view.prMerge?.merged) {
-      if (ctx.pull) {
-        b.time = ctx.pull.headSha?.slice(0, 7) || '';
-        b.tone = failed ? 'red' : 'yellow';
-        b.heading = ci.running?.length || ci.status === 'running' ? label('working') :
-          ci.status === 'passed' ? t('run.pr_ci_passed') : failed ? label('failed') : t('pr_card.ci');
-        b.text = t('run.pr_gate_history');
-        b.emphasis = '';
-      }
-      if (ctx.stale) b.emphasis = t('run.pr_ci_stale');
-    }
+    if (ctx?.gateId && !view.prMerge?.merged) gateHistoryBanner(b, ctx, failed);
     return finishBanner(b, view, card, ctx);
+  }
+
+  // the banner of a gate's PR history (split from bannerModel for the complexity limit)
+  function gateHistoryBanner(b, ctx, failed) {
+    const ci = b.ci;
+    if (ctx.pull) {
+      b.time = ctx.pull.headSha?.slice(0, 7) || '';
+      b.tone = failed ? 'red' : 'yellow';
+      b.heading = ci.running?.length || ci.status === 'running' ? label('working') :
+        ci.status === 'passed' ? t('run.pr_ci_passed') : failed ? label('failed') : t('pr_card.ci');
+      b.text = t('run.pr_gate_history');
+      b.emphasis = '';
+    }
+    if (ctx.stale) b.emphasis = t('run.pr_ci_stale');
   }
 
   function finishBanner(b, view, card, ctx) {
