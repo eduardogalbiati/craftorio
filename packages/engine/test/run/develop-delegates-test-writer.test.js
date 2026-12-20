@@ -358,5 +358,5 @@ test('#1128 the feature workflow: develop hands e2e-suites.json requests to acce
   const at = feature.steps.find((s) => s.id === 'acceptance_tests');
   assert.match(at.prompt, /\{% if delegation %\}/);
   assert.match(at.prompt, /delegation\.question/);
-  assert.match(develop.prompt, /delegate: test_writer/);
+  assert.match(stepOutputSchema(develop).properties.needs_human.properties.delegate.description, /e2e-suites\.json/);
 });

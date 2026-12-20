@@ -1409,9 +1409,7 @@ steps:
       The orchestrator ran the project's rule checks after your commit (#404), and they fail:
       {{ steps.rule_check.output.message }}
       Fix what they report in the production code or the docs (never weaken a rule or an acceptance
-      test), run the check command again, commit, and answer again in full. A finding only a file you
-      may not edit fixes (an acceptance test or its support files, such as `e2e-suites.json`): ask in
-      `needs_human` with `delegate: test_writer` and the files in `paths` (no option of your own for it).
+      test), run the check command again, commit, and answer again in full.
       {% endif %}
       {% if previous_step in ['secret_scan', 'secret_found'] %}{{ steps.secret_scan.output | secret_findings(inputs.base_branch) }}
       {% endif %}

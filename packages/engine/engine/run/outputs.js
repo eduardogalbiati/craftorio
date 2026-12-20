@@ -75,8 +75,8 @@ const NEEDS_DELEGATION_SCHEMA = {
   ...NEEDS_HUMAN_SCHEMA,
   properties: {
     ...NEEDS_HUMAN_SCHEMA.properties,
-    delegate: { type: 'string', enum: ['test_writer'], description: 'Only when the fix needs a file you may not edit (an acceptance test or its support files, such as e2e-suites.json): the test writer can make it. The engine offers the owner that hand-off; do not add an option for it.' },
-    paths: { type: 'array', items: { type: 'string' }, description: 'With delegate: the repository-relative files the test writer should change.' },
+    delegate: { type: 'string', enum: ['test_writer'], description: 'A fix in a file you may not edit (e.g. e2e-suites.json): the test writer does it.' },
+    paths: { type: 'array', items: { type: 'string' } },
   },
 };
 
