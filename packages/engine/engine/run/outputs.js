@@ -69,13 +69,24 @@ const NEEDS_HUMAN_SCHEMA = {
   },
 };
 
+// #1128: a step that declares `delegation` may ask for it: `delegate` (the hand-off it supports, an enum the
+// engine reads, never an option id) and the files involved. The engine offers its own choice for it.
+const NEEDS_DELEGATION_SCHEMA = {
+  ...NEEDS_HUMAN_SCHEMA,
+  properties: {
+    ...NEEDS_HUMAN_SCHEMA.properties,
+    delegate: { type: 'string', enum: ['test_writer'], description: 'Only when the fix needs a file you may not edit (an acceptance test or its support files, such as e2e-suites.json): the test writer can make it. The engine offers the owner that hand-off; do not add an option for it.' },
+    paths: { type: 'array', items: { type: 'string' }, description: 'With delegate: the repository-relative files the test writer should change.' },
+  },
+};
+
 // The schema one agent of a step answers with (#387): the step's `output_schema`, extended for a
 // fan-out agent by `agent_output_schema: { <agent>: { properties, required } }` (its properties
 // added, its required fields appended). The ui_reviewer of code_review adds its per-screen lines.
 // #567: a step with `ask_human: true` also offers `needs_human` (never required).
 function stepOutputSchema(step, agentName) {
   const base = step?.ask_human && step.output_schema
-    ? { ...step.output_schema, properties: { ...(step.output_schema.properties || {}), needs_human: NEEDS_HUMAN_SCHEMA } }
+    ? { ...step.output_schema, properties: { ...(step.output_schema.properties || {}), needs_human: step.delegation ? NEEDS_DELEGATION_SCHEMA : NEEDS_HUMAN_SCHEMA } }
     : step?.output_schema;
   const extra = agentName ? step?.agent_output_schema?.[agentName] : null;
   if (!base || !extra) return base;

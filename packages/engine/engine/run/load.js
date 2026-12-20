@@ -139,6 +139,23 @@ function commitTestsSingleAgent(s, ctx) {
 function askHumanShape(s, ctx) {
   if (s.ask_human === true && isAgentStep(s) && (s.agents || !s.output_schema)) fail(ctx, 'ask_human needs a single agent and an output_schema (needs_human is a field of its JSON answer).');
 }
+// #1128 `delegation: { test_writer, then, blocked?, when? }` (run/delegation.js): on an ask_human step; test_writer
+// names another single-agent step of another agent (the one that writes the tests), then a step, blocked a gate
+function delegationShape(s, ctx) {
+  const d = s.delegation;
+  if (d === undefined) return;
+  if (!d || typeof d !== 'object' || Array.isArray(d)) fail(ctx, 'delegation must be a map: { test_writer: <step>, then: <step>, blocked: <gate>, when: <expression> }.');
+  const unknown = Object.keys(d).filter((k) => !['test_writer', 'then', 'blocked', 'when'].includes(k));
+  if (unknown.length) fail(ctx, `delegation has unknown fields (${unknown.join(', ')}); only test_writer, then, blocked and when.`);
+  if (s.ask_human !== true) fail(ctx, 'delegation needs ask_human: true (the hand-off is an answer to the agent\'s question).');
+  const byId = (id) => ctx.wf.steps.find((x) => x.id === id);
+  const target = byId(d.test_writer);
+  if (!target) fail(ctx, `delegation.test_writer names the step "${d.test_writer}", which does not exist.`);
+  if (target.id === s.id || !isAgentStep(target) || isGate(target) || target.agents || !target.agent || target.agent === s.agent) fail(ctx, `delegation.test_writer must be another single-agent step of another agent (the test writer's), not "${d.test_writer}".`);
+  if (!d.then || !byId(d.then)) fail(ctx, `delegation.then names the step "${d.then}", which does not exist (where the run goes after the test writer's commit).`);
+  if (d.blocked !== undefined && !GATE.includes(byId(d.blocked)?.type)) fail(ctx, `delegation.blocked must name a gate step, not "${d.blocked}".`);
+  if (d.when !== undefined && typeof d.when !== 'string') fail(ctx, 'delegation.when must be an expression (a string).');
+}
 function baseWorktreeNeedsWorktree(s, ctx) {
   if (s.base_worktree !== undefined && !ctx.wf.orchestrator?.worktree) fail(ctx, messageOf('steps[].base_worktree'));
 }
@@ -391,7 +408,7 @@ const TRANSITION_CHECKS = resolveChecks('steps[].transitions[].', [
 ]);
 const STEP_CHECKS = resolveChecks('steps[].', [
   stepCapabilities, namedSchema, 'display', 'edits_tests', 'edits_code', 'protect_files', 'test_map', 'ask_human', 'agent', 'agents',
-  askHumanShape,
+  askHumanShape, delegationShape,
   // the step types without an agent, then the agent steps (one applies to a step)
   screenshotsFrom, 'folder', 'derive_views', 'push', 'bring_to', 'command', 'timeout', 'scope', 'full_fallback', 'files', filesWithoutScope, 'same_test_files', 'scenario_selection', 'expect', expectWithFiles, 'runs', runsWithFiles, 'checkout', 'compare',
   childWorkflow, 'steps', 'renderer', 'issues', 'version', 'product', 'dir', 'guards', 'branch', 'titles', 'owner_notes', 'item', 'stage', 'stage_summary', 'enabled', 'since', 'sends', 'scanners', 'target', 'auto_merge', 'base', 'action', projectMapFrom, fanOutGoal, knownAgents, editAgent,

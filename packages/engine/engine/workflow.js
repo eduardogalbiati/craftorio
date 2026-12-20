@@ -640,7 +640,7 @@ class WorkflowRun extends /** @type {new () => EventEmitter & RunParts} */ (/** 
       // no agent, no model call: the output is the step's result, the transitions route it
       await this.depsBeforeStep(step); // #778: a check runs the project's scripts on a usable tree
       output = await this[stepRegistry.plainMachineSteps()[step.type]](step, st);
-      st.output = output;
+      st.output = output; this.noteDelegationRound(step, output); // #1128: a pass of a delegation's `then` ends its check round
       // a machine step whose answer ends the run before its transitions (the secret scan's "keep it on my computer")
       if (output?.ends_run) return this.endFromStep(step, st, output, t0);
       scope = { ...this.ctx, output, iteration: st.iteration };
@@ -710,8 +710,8 @@ class WorkflowRun extends /** @type {new () => EventEmitter & RunParts} */ (/** 
       if (step.commit_tests) output = await this.commitLeftoverTests(step, st, output);
       output = await this.squashRunHistory(step, output); // #425 clean_history: squashed into the agent's clean commits
       st.output = output;
-      // #567: the agent asked the owner (needs_human): the step runs again with the answer, no transition yet
-      const asked = await this.agentQuestion(step, st, output, t0);
+      // #567: the agent asked the owner (needs_human): the step runs again with the answer, no transition yet; #1128 a delegated visit's own route
+      const asked = (await this.afterDelegatedTurn(step, st, output, t0)) || await this.agentQuestion(step, st, output, t0);
       if (asked) return asked;
       scope = { ...this.ctx, output, iteration: st.iteration };
       if (step.wait) await this.afterAgentTurn(step, st);
@@ -767,7 +767,7 @@ class WorkflowRun extends /** @type {new () => EventEmitter & RunParts} */ (/** 
     const schema = stepOutputSchema(step, agentName);
     await this.prepareRunBranch(step.prompt, step.goal?.description); // #188: a PR step names the run's branch (checkout.js)
     // evidence_dir: where this visit's screenshots go (#146), <run_dir>/evidence/<step>/round-<visit>
-    /** @type {Record<string, any>} */ const scope = { ...this.ctx, iteration: st.iteration, delegate_result: st.delegate_result, agent: agentName, evidence_dir: evidence.roundDir(this.runDir, step.id, visit) };
+    /** @type {Record<string, any>} */ const scope = { ...this.ctx, iteration: st.iteration, delegate_result: st.delegate_result, delegation: st.delegation || null, agent: agentName, evidence_dir: evidence.roundDir(this.runDir, step.id, visit) };
     // `test_map: true` (#219): the code → tests map of the agent's checkout, as {{ test_map }}
     if (step.test_map) scope.test_map = await this.writeTestMap(agentName);
     if (this.abort.signal.aborted) throw new Error('Cancelled'); // #657: Stop while the map was built: no turn starts
@@ -803,7 +803,7 @@ class WorkflowRun extends /** @type {new () => EventEmitter & RunParts} */ (/** 
     // images (#129): those of the inputs its prompt uses, and those of the last gate's feedback
     const attachments = [...this.stepAttachments(step.prompt), ...this.gateImages];
     if (!step.agents) this.gateImages = []; // consumed (in a fan-out, after all of them)
-    const opts = { stepId: step.id, hint, skills, capabilities: step.capabilities, editsTests: editsTestsOf(step.edits_tests, scope), editsCode: step.edits_code, protectFiles: step.protect_files, handsOverTests: rebaseGuard.handsOverTests(step), attachments, cutTurn };
+    const opts = { stepId: step.id, hint, skills, capabilities: step.capabilities, editsTests: editsTestsOf(step.edits_tests, scope), editsCode: st.delegation ? false : step.edits_code, protectFiles: step.protect_files, handsOverTests: rebaseGuard.handsOverTests(step), attachments, cutTurn };
     const countTools = (r) => {
       // cutRecs: the turns of this visit cut by their request budget before this one (#302)
       for (const rec of [...(r.cutRecs || []), r.turnRec]) if (rec) st.turnRecs?.push(rec);

@@ -73,6 +73,25 @@ Human gates (feedback, choices, summaries), the supervisor, refused tool calls, 
   off or past its limits, the gate opens. Without `ask_human`, `needs_human` is an ordinary field and
   a `warn` log. Bundled opt-in: `develop` of software-development; mock: `mockSequences.needs_human:
   { <step>: n }` asks on the first n visits.
+- The delegated answer (#1128, packages/engine/engine/run/delegation.js): an `ask_human` step may declare
+  `delegation: { test_writer: <step>, then: <step>, blocked: <gate>, when: <expr> }` (load checks that
+  test_writer is another single-agent step of another agent, then exists, blocked is a gate). Its
+  `needs_human` then also offers `delegate: test_writer` (an enum) and `paths`. When the question asks for
+  the hand-off (that field, or an option of the agent naming the test writer), the gate gets the engine's
+  reserved choice `engine:delegate_test_writer` first and loses the agent's own hand-off options; it is
+  never the default, so a yes (auto-approve), a timeout or the supervisor never take it, and an agent's
+  option id or the feedback text never routes the run. The owner picking it ends the question with
+  `step.transition` to the target (`when: needs_human: delegated`): its prompt scope has `delegation: {
+  from, agent, question, paths, owner, then }`, its turn runs with `edits_code: false` (its test and
+  support files only, `e2e-suites.json` included; the asking step's protections are unchanged), its
+  usual output stays in `steps.<id>.output` (the answer is `delegated_output`). A commit goes to `then`
+  (`when: delegation: committed`, feature: `rule_check`, whose routes and `check_returns` are unchanged);
+  the asking step does not run before. Guard: one hand-off per check round (`st.delegated`, cleared when
+  the `then` step's output is not `fail`). Impediment: the target missing, off (`skip:` or `when`), a
+  second request in the round, or a target turn with no commit opens an engine gate on the asking step
+  with the reason (`log` kind `delegation_blocked`): `check` (to `blocked`, feature: `check_failed`),
+  `agent` (the step runs again with the reason and the owner's text as `human_answer`) or `stop`.
+  Bundled: feature's `develop` → `acceptance_tests`, when the project has a test command.
 - `save_to_issue: <choice id>` on a gate (#125, writer-reviewer's `decide` / `out_of_rounds`): when the
   run has an issue, the gate's event carries `save_to_issue: { choice, issue }` and the UI adds
   "Accept and save to issue #n". It answers that choice (transitions unchanged) with `intent:

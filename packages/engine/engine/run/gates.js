@@ -36,6 +36,7 @@ const { parseDuration } = require('./load');
 const { extractJson, validateSchema } = require('./outputs');
 const { pausedError } = require('./resume');
 const { gateScope } = require('./supervision');
+const { asksDelegation, handsOff, methods: delegationMethods } = require('./delegation');
 
 // #423: an answer that only ends the run needs no slot: the Stop of the engine's own gates (their `stop`
 // choice: context limit, stuck step, restack), or a workflow gate's answer whose transition goes to `end` with no
@@ -149,6 +150,7 @@ const ownerGateFields = (step) => step.owner_only ? { owner_only: true, sensitiv
 const landsRedField = (step) => step.lands_red ? { lands_red: String(step.lands_red) } : {};
 
 const methods = {
+  ...delegationMethods, // #1128: an agent question's hand-off to the test writer (run/delegation.js)
   seedSensitivePaths(/** @type {string[] | undefined} */ paths, /** @type {any} */ recover) {
     this.sensitivePaths = Array.isArray(paths) ? [...paths].sort() : [];
     this.sensitiveApproved = sensitiveApprovalIn(recover?.events || [], this.sensitivePaths);
@@ -458,7 +460,10 @@ const methods = {
     }
     this.emitEvent('step.finished', { step_id: step.id, visit: st.visits, iteration: st.iteration, output, duration_ms: Date.now() - t0, needs_human: true });
     st.asks = (st.asks || 0) + 1;
-    const answer = (await this.superviseQuestion(step, st, q)) || await this.askHuman(step, q);
+    const supervised = await this.superviseQuestion(step, st, q);
+    // #1128: the step's declared hand-off (its reserved choice, or the impediment gate); the supervisor never picks it
+    if (!supervised && asksDelegation(step, q)) return this.askDelegation(step, st, q);
+    const answer = supervised || await this.askHuman(step, q);
     st.humanAnswer = answer;
     this.emitEvent('step.transition', { from: step.id, to: step.id, when: answer.by === 'supervisor' ? 'needs_human: supervisor on call' : 'needs_human' });
     return step.id;
@@ -466,15 +471,18 @@ const methods = {
 
   // The gate of an agent's question: its options as choices (an answer box alone without any), free
   // text, the agent's default under the message. Resolves to the human_answer of the next turn.
-  async askHuman(step, q) {
+  // #1128 `reserved` ({ id, label, consequence }): the engine's hand-off choice, first; the agent's own hand-off
+  // options are dropped, it is never the default, and the answer says who gave it (answeredBy)
+  async askHuman(step, q, reserved = null) {
     const options = (Array.isArray(q.options) ? q.options : [])
-      .filter((o) => o && String(o.id ?? '').trim())
+      .filter((o) => o && String(o.id ?? '').trim() && !(reserved && (handsOff(o) || String(o.id) === reserved.id)))
       .map((o) => ({ id: String(o.id), label: String(o.label || o.id) }));
-    const choices = options.length ? options : [{ id: 'answer', label: I18n.t('engine.needs_human_send') }];
+    const own = options.length ? options : [{ id: 'answer', label: I18n.t('engine.needs_human_send') }];
+    const choices = reserved ? [{ id: reserved.id, label: reserved.label }, ...own] : own;
     const def = q.default != null ? String(q.default) : null;
     const defLabel = def && options.find((o) => o.id === def)?.label;
     const agent = this.displayNames().agents[step.agent] || step.agent;
-    const offered = choices.some((c) => c.id === def) ? def : null;
+    const offered = own.some((c) => c.id === def) ? def : null;
     // #438: the question is line 1 (lines 1-2 are enough to answer; repairShape clips a long one to 30 words, the
     // whole question goes to Details); a question in English in a pt-BR interface stays in Details only (one
     // language per card); a question line 1 shows whole is not repeated in Details; its default is the recommendation
@@ -486,10 +494,10 @@ const methods = {
       ...(offered
         ? { recommend: { option: offered, reason: I18n.t('engine.needs_human_recommend') } }
         : { recommend: null, no_recommendation: I18n.t('engine.needs_human_no_recommendation') }),
-      options: choices.map((c) => ({ id: c.id, consequence: options.length ? I18n.t('engine.needs_human_option', { label: c.label }) : I18n.t('engine.needs_human_answer') })),
+      options: choices.map((c) => ({ id: c.id, consequence: c.id === reserved?.id ? reserved.consequence : options.length ? I18n.t('engine.needs_human_option', { label: c.label }) : I18n.t('engine.needs_human_answer') })),
       details: foreign || !fitsWhat(what) ? [question] : [],
     };
-    const { answer, feedback } = await this.requestApproval({
+    const { answer, feedback, by } = await this.requestApproval({
       id: step.id, raw: true, by: 'agent', agent: step.agent, default: offered, shape,
       message: `${agent} asks: ${String(q.question).trim()}${def ? `\n\nIts default: ${defLabel ? `${defLabel} (${def})` : def}` : ''}`,
       choices, feedback: options.length
@@ -497,10 +505,10 @@ const methods = {
         : { label: I18n.t('engine.needs_human_feedback_required'), label_key: 'engine.needs_human_feedback_required' },
     });
     // a yes/no answer (an auto-approve): yes takes the agent's default
-    const choice = typeof answer === 'boolean' ? (answer ? def : null) : answer;
+    const choice = typeof answer === 'boolean' ? (answer && def !== reserved?.id ? def : null) : answer;
     return {
       question: String(q.question).trim(), choice, label: options.find((o) => o.id === choice)?.label || null,
-      feedback: feedback || '', default: def, by: 'owner',
+      feedback: feedback || '', default: def, by: 'owner', ...(reserved ? { answeredBy: by } : {}),
     };
   },
 
