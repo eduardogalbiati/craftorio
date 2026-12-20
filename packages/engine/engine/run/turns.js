@@ -29,6 +29,7 @@ const { stopServerTree } = require('../processes');
 const { isServerCommand } = require('../server-commands');
 const chain = require('@craftorio/shared/chain-model');
 const I18n = require('@craftorio/shared/i18n');
+const { deliveryStep, recordDeliveryTool } = require('./delivery-history');
 const { render } = require('./templates');
 const { FALLBACK_ENTRY, parseDuration } = require('./load');
 const { takeHandoff } = require('./outputs');
@@ -196,6 +197,7 @@ const methods = {
     this.checkTurnBudget(agent.provider);
     await this.contextGate(stepId);
 
+    const delivery = deliveryStep(this, stepId);
     const retry = agent.retry || {};
     let maxAttempts = attempts || retry.max_attempts || 1;
     let delay = this.machine.simulated ? 1000 : parseDuration(retry.initial_delay, 5000);
@@ -253,6 +255,7 @@ const methods = {
           return;
         }
         noteToolCall(calls, item);
+        if (delivery && item.kind === 'tool_result') recordDeliveryTool(delivery, calls.get(item.id), item);
         this.noteOwnComments(calls, item); // #819
         guardServer(item);
         if (suiteWarn !== null && item.kind === 'tool_call' && suiteStep.isFullSuiteCommand(item.input?.command, suiteWarn)) {

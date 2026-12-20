@@ -43,6 +43,7 @@ const { repositoryLanguage } = require('../repository-language');
 const scenarios = require('../scenarios');
 const secretScan = require('../secret-scan');
 const suiteStep = require('../suite-step');
+const { deliveryHistory, lastDelivery } = require('./delivery-history');
 const { untrustedBlock } = require('../untrusted');
 const {
   openTasks,
@@ -309,6 +310,8 @@ tpl.addFilter('failure_brief', (output, statusKey = 'build_status', again = '') 
 });
 
 // #727: external reports in prompts. This filter does not quote a shell argument.
+tpl.addFilter('delivery_history', deliveryHistory);
+tpl.addFilter('last_delivery', lastDelivery);
 tpl.addFilter('untrusted', untrustedBlock);
 // How one round of a suite step ran (#324), for a release summary: focused on some files (then the
 // whole suite) or whole, with its tests and minutes; '' when the output is not a suite's.
