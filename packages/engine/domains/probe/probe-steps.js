@@ -134,6 +134,8 @@ const methods = {
       return {
         id: s.id, label: s.display || s.id, kind: kindOf(s), status, duration_ms: Math.max(0, durationOf(s.id) - waited), waited_ms: waited, tries,
         ...(why ? { why } : {}), ...(outcome?.tool ? { tool: outcome.tool } : {}), ...(outcome?.broken ? { broken: outcome.broken } : {}),
+        // #1139: environment, code or unknown, read the same way as the gates
+        ...(st.visits && outcome?.failure_kind ? { failure_kind: outcome.failure_kind } : {}),
       };
     });
     const firstSuite = shown.find((s) => s.type === 'suite');
