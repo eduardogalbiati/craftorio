@@ -172,9 +172,9 @@ const methods = {
 };
 
 module.exports = {
+  asksDelegation,
   DELEGATE_CHOICE,
   DELEGATION_KINDS,
-  asksDelegation,
   handsOff,
   methods,
 };
