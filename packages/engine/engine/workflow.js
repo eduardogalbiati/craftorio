@@ -88,6 +88,7 @@ const { methods: accountsMethods } = require('./run/accounts');
 const { runCost } = require('@craftorio/shared/session-cost');
 const { childRunCost, childRunTotal, methods: costsMethods } = require('./run/costs');
 const { methods: gatesMethods, stepAgentLabel } = require('./run/gates');
+const { methods: delegationMethods } = require('./run/delegation');
 const { correctionPushed } = require('./run/corrections'); // #646
 const { methods: supervisionMethods } = require('./run/supervision');
 const { methods: checkoutMethods } = require('./run/checkout');
@@ -126,7 +127,7 @@ const testedSummary = (ctx) => (ctx.vars?.tested ? { tested: ctx.vars.tested, te
 // #548: a partial end's tasks not done, for the summary and workflow.finished (the roadmap item keeps them), else {}
 const missingTasksOf = (status, endStatus) => (status === 'partial' && endStatus?.missing_tasks ? { missing_tasks: endStatus.missing_tasks } : {});
 
-/** @typedef {import('../../shared/types').RunFields & typeof accountsMethods & typeof checkoutMethods & typeof costsMethods & typeof gatesMethods & typeof outputsMethods & typeof resumeMethods & typeof sessionsMethods & typeof setupMethods & typeof supervisionMethods & typeof transitionsMethods & typeof turnsMethods & import('./run/steps').StepParts} RunParts */
+/** @typedef {import('../../shared/types').RunFields & typeof accountsMethods & typeof checkoutMethods & typeof costsMethods & typeof delegationMethods & typeof gatesMethods & typeof outputsMethods & typeof resumeMethods & typeof sessionsMethods & typeof setupMethods & typeof supervisionMethods & typeof transitionsMethods & typeof turnsMethods & import('./run/steps').StepParts} RunParts */
 class WorkflowRun extends /** @type {new () => EventEmitter & RunParts} */ (/** @type {unknown} */ (EventEmitter)) {
   static firstAgent = firstAgent; // #916: the agent a run of these options would begin with; no run is built
   static namedFirstAgent = namedFirstAgent; // #918: the same, with its name
@@ -969,6 +970,7 @@ mixin(WorkflowRun.prototype,
   outputsMethods,
   transitionsMethods,
   gatesMethods,
+  delegationMethods,
   sessionsMethods,
   turnsMethods,
   accountsMethods,
