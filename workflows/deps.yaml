@@ -464,7 +464,7 @@ steps:
         install_status: { type: string, enum: [success, failed] }
         failure_class:  { type: string, enum: [code, infra, unknown] }
         failure_evidence: { type: string }
-        base_status: { type: string, enum: [passed, failed, not_checked] }
+        base_status: { type: string, enum: [not_checked, passed, failed] }
         base_evidence: { type: string }
         manifest_changed: { type: boolean }
         recovery: { type: string }
@@ -504,7 +504,7 @@ steps:
         build_status:  { type: string, enum: [success, failed] }
         failure_class: { type: string, enum: [code, infra, unknown] }
         failure_evidence: { type: string }
-        base_status: { type: string, enum: [passed, failed, not_checked] }
+        base_status: { type: string, enum: [not_checked, passed, failed] }
         base_evidence: { type: string }
         manifest_changed: { type: boolean }
         recovery: { type: string }

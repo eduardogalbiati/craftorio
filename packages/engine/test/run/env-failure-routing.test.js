@@ -184,3 +184,21 @@ test('#1139 CI: environment and unknown stop at ci_failed with their brief; code
   assert.match(render(String(gate.recommend), scopeOf({}, { ci: { output } })), /^retry:/);
   assert.match(render(String(gate.recommend), scopeOf({}, { ci: { output: ci({ failure_class: 'code' }) } })), /^correct:/);
 });
+
+// the mock provider answers an enum with its first value and a boolean with true (engine/providers.js): a label with no
+// evidence of its own keeps its route, and the wait's infra_output never inherits the agent's last evidence
+test('#1139 the evidence fields default to no evidence: a labelled failure keeps its route under the mock', () => {
+  for (const [file, id] of [['feature.yaml', 'build'], ['fix.yaml', 'ci'], ['deps.yaml', 'build'], ['deps.yaml', 'install']]) {
+    const step = stepOf(loadWorkflow(path.join(root, 'workflows', file)), id);
+    assert.equal(step.output_schema.properties.base_status.enum[0], 'not_checked', `${file} ${id}: the default says nothing of the base`);
+  }
+  const step = stepOf(fix(), 'ci');
+  const infra = step.wait.infra_output;
+  assert.equal(infra.base_status, 'not_checked');
+  assert.equal(infra.manifest_changed, false);
+  // what wait-probe.js finishWith builds: the agent's last output (stale evidence), the infra_output over it
+  const out = { ...ci({ base_status: 'passed', manifest_changed: true, failure_evidence: 'a stale line' }), ...infra, failure_log: 'no check started', failure_evidence: 'no check started' };
+  assert.equal(take(step, scopeOf(out))?.goto, 'ci_failed', 'the platform reading is the owner\'s, never the developer\'s');
+  assert.equal(take(step, scopeOf(ci({ failure_class: 'infra', base_status: 'not_checked', manifest_changed: true })))?.goto, 'ci_failed');
+  assert.equal(take(step, scopeOf(ci({ failure_class: 'code', base_status: 'not_checked', manifest_changed: true })))?.delegate?.agent, 'developer');
+});

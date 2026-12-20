@@ -130,7 +130,8 @@ steps:
       probe: pr_checks
       target: "{{ steps.ci.output.pr_url }}"
       output: { ci_status: success, failure_log: "" }
-      infra_output: { ci_status: failed, failure_class: infra, failure_log: "{{ probe.detail }}" }
+      # #1139: the engine's own reading, never the agent's last evidence (wait-probe.js keeps its other fields)
+      infra_output: { ci_status: failed, failure_class: infra, failure_log: "{{ probe.detail }}", failure_evidence: "{{ probe.detail }}", base_status: not_checked, base_evidence: "", manifest_changed: false }
       # #184: no check and no CI trigger for the PR/MR in the worktree (engine/ci-triggers.js): nothing can
       # come, so the engine ends the step at once (no grace, no agent turn)
       no_trigger_output: { ci_status: untested, failure_log: "", ci_note: "Not tested on CI: the repository's CI does not run on pull requests" }
@@ -261,7 +262,7 @@ steps:
         failure_log:   { type: string }
         failure_class: { type: string, enum: [code, infra, unknown] }
         failure_evidence: { type: string }
-        base_status:   { type: string, enum: [passed, failed, not_checked] }
+        base_status:   { type: string, enum: [not_checked, passed, failed] }
         base_evidence: { type: string }
         manifest_changed: { type: boolean }
         recovery:      { type: string }
