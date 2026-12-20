@@ -194,6 +194,7 @@ const CHECKED = [
   'packages/engine/domains/project/git-history.js',
   'packages/engine/domains/project/import-readings.js',
   'packages/engine/domains/project/index.js',
+  'packages/engine/domains/project/inline-javascript.js',
   'packages/engine/domains/project/lock-entries.js',
   'packages/engine/domains/project/npm-workspaces.js',
   'packages/engine/domains/project/project-branches.js',

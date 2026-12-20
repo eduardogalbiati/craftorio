@@ -130,6 +130,18 @@ async function open(opts) {
   return w;
 }
 
+test('Health shows incomplete HTML even with zero lizard candidates', async (t) => {
+  I18n.setLanguage('pt-BR');
+  t.after(() => I18n.setLanguage('en'));
+  const files = [{ file: 'app.html', lizard: false, partial: true }];
+  const w = await open({ unmeasured: { ...NONE, files } });
+  assert.equal(promptShown(w), false);
+  const summary = q(w.box, 'architecture-unmeasured').querySelector('summary');
+  assert.ok(shown(summary, w.box));
+  assert.match(text(summary), /1 arquivo com medição incompleta/);
+  assert.match(text(q(w.box, 'architecture-unmeasured-file')), /app\.html.*parcial/i);
+});
+
 test('#202 unmeasured code files lizard reads and no lizard: the prompt shows with the count and the languages', async () => {
   const w = await open();
   assert.equal(promptShown(w), true, 'the prompt is visible');

@@ -143,18 +143,17 @@ test('#202 review: data blocks (ld+json, text/template) are not inline scripts; 
     'web/template.html': page('<script type="text/template">Hello {{name}}, you have {{count}} items</script>'),
     'web/external.html': page('<script src="app.js"></script>'),
     'web/module.html': page('<script type="module">import { go } from "./go.js"; go(1);</script>'),
+    'web/inert.html': page('<template><script>function inert(){}</script></template><!-- <script>function ignored(){}</script> -->'),
+    'web/empty.html': page('<script> </script><script src="lib.js">function ignored(){}</script>'),
     'web/plain.html': page('<script>\nfunction go(x) { if (x) { return 1; } return 2; }\n</script>'),
     'web/typed.html': page('<script type="text/javascript">var x = 1; if (x) { x++; }</script>'),
     'web/mixed.html': page('<script type="application/ld+json">{"a": 1}</script>\n<script>console.log(1);</script>'),
   });
   const { readFacts } = facts(t);
-  const uc = ucOf(await readFacts(dir, { refresh: true }));
-  const html = uc.files.filter((f) => /\.html$/.test(f.file));
-  assert.deepEqual(html.map((f) => f.file).sort(), ['web/mixed.html', 'web/module.html', 'web/plain.html', 'web/typed.html']);
-  for (const f of html) {
-    assert.equal(f.lizard, false, f.file);
-    assert.equal(typeof f.reason, 'string', f.file);
-    assert.match(f.reason, /script/i, `${f.file}: ${f.reason}`);
-  }
+  const answer = await readFacts(dir, { refresh: true });
+  const uc = ucOf(answer);
+  const measured = answer.model.files.filter((f) => f.file.endsWith('.html') && f.complexity !== null);
+  assert.deepEqual(measured.map((f) => f.file).sort(), ['web/mixed.html', 'web/module.html', 'web/plain.html', 'web/typed.html']);
+  assert.deepEqual(uc.files, []);
   assert.equal(uc.count, 0, 'lizard would measure none of them');
 });
