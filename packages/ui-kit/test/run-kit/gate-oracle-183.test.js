@@ -201,8 +201,15 @@ function assertOracleNextToChoices(html, choiceRe) {
   assert.ok(html.indexOf('data-testid="gate-oracle"') > html.indexOf('gate-choices'), 'the button sits with the choices, after their row starts');
 }
 
+// renderRunGates and the top-level helpers it calls for a card's content and heading (#1128 split them out)
+function runGatesSrc() {
+  const fns = ['renderRunGates', 'runGateContent', 'runGateHeadHtml']
+    .map((name) => new RegExp(`function ${name}\\([^)]*\\) \\{[\\s\\S]*?\\n\\}`).exec(runSrc)?.[0]);
+  return fns.every(Boolean) ? fns.join('\n') : null;
+}
+
 test('#183 Run screen (renderRunGates): the gate card has the Interact with Oracle button next to its choices', () => {
-  const fn = /function renderRunGates\(\) \{[\s\S]*?\n\}/.exec(runSrc)?.[0];
+  const fn = runGatesSrc();
   assert.ok(fn, 'renderRunGates not found in views/run/run.js: the source moved');
   const box = { classList: { toggle() {} }, dataset: {}, innerHTML: '', querySelectorAll: () => [] };
   const sandbox = gateSandbox({
@@ -218,7 +225,7 @@ test('#183 Run screen (renderRunGates): the gate card has the Interact with Orac
 });
 
 test('#183 Activity opens the compact developer gate and Oracle remains accessible in Diagnostics', () => {
-  const fn = /function renderRunGates\(\) \{[\s\S]*?\n\}/.exec(runSrc)[0];
+  const fn = runGatesSrc();
   const { createDom } = require('../mini-dom');
   const { document } = createDom();
   document.body.innerHTML = '<div id="run-activity"></div><div id="run-gates"></div>';

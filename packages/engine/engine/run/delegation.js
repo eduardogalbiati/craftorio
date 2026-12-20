@@ -1,5 +1,5 @@
 // @ts-check
-// #1128: an `ask_human` step's delegated answer (mixed into the run through run/gates.js). A step may declare
+// #1128: an `ask_human` step's delegated answer (mixed into the run by workflow.js; run/gates.js calls it). A step may declare
 // `delegation: { test_writer: <step>, then: <step>, blocked: <gate>?, when: <expr>? }`: when its agent asks the
 // owner for that hand-off (`needs_human.delegate: test_writer`, or an option of its own that names the test
 // writer), the engine offers its own reserved choice (DELEGATE_CHOICE) on the question's gate, only when the
