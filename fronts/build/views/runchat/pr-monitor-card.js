@@ -145,7 +145,7 @@
     const reason = probe?.reason || probe?.detail || '';
     const names = reason.match(/^checks failed: ([^;]+)/)?.[1] ||
       reason.match(/(?:^woke the agent: |; |^)([^;]+?) failed\b/)?.[1];
-    return names ? names.split(', ') : [];
+    return names ? names.split(/, (?![^()]*\))/) : [];
   }
 
   // A human decision freezes engine polls. Read only the visible PR summary,
@@ -415,6 +415,22 @@
     return b;
   }
 
+  // Only fold the paired CI rollups when a failing job belongs to the same Actions run.
+  // No evidence, unrelated jobs or an isolated failure: keep the original list.
+  function groupRollups(b) {
+    const failed = b.ci.failed || [];
+    if (!failed.includes('ci/tested') || !failed.includes('test') || failed.length < 3) return;
+    const logs = b.logs || [];
+    const status = logs.find(c => c.name === 'ci/tested');
+    if (!status || status.url) return;
+    const run = name => logs.find(c => c.name === name)?.url?.match(/^(https:\/\/github\.com\/[^/]+\/[^/]+\/actions\/runs\/\d+)\/job\/\d+/)?.[1];
+    const summary = run('test');
+    const roots = failed.filter(name => name !== 'test' && name !== 'ci/tested');
+    if (!summary || !roots.some(name => run(name) === summary)) return;
+    b.rollups = ['test', 'ci/tested'];
+    b.ci = { ...b.ci, failed: roots, total: Math.max(0, (b.ci.total || 0) - 2) };
+  }
+
   function checksHtml(b) {
     const ci = b.ci;
     const passed = ci.passed || 0, failed = ci.failed?.length || 0, pending = ci.running?.length || 0;
@@ -506,11 +522,13 @@
       : `<span class="rb-number">${esc(n)}</span>`;
     const updated = card.checkedAt ? label('updated', { time: timeOf(card.checkedAt) }) : '';
     const external = b.action ? root.PrCard.openLinkHtml(card.url) : '';
-    const log = (b.ci.failed || []).map(name => {
+    const rows = names => names.map(name => {
       const url = b.logs?.find(check => check.name === name)?.url;
       const more = /^https?:\/\//.test(url) ? `<a href="${esc(url)}" target="_blank" rel="noopener">${esc(label('log'))} ↗</a>` : '';
       return `<div class="rb-log" data-testid="pr-check-failure"><strong>${esc(name)}</strong>${more}</div>`;
     }).join('');
+    const log = rows(b.ci.failed || []);
+    const rollups = b.rollups ? `<div class="rb-key">${esc(label('rollups'))}</div>${rows(b.rollups)}` : '';
     return `<div class="pr-monitor rb-card" data-testid="pr-monitor-card">
       <div class="rb-banner">
         <div><div class="rb-head">${icon('pull-request')} <span data-testid="pr-banner-number">${number}</span><span class="rb-pill" data-testid="pr-monitor-state">${esc(b.pill)}</span>${updated ? `<span class="rb-updated" data-testid="pr-monitor-read-at">${esc(updated)}</span>` : ''}</div>
@@ -521,7 +539,7 @@
       </div>${error}
       ${b.showFailure && log ? `<div class="rb-failures">${log}</div>` : ''}
       <div class="rb-expanded" id="rb-details"${card.expanded ? '' : ' hidden'}>
-        <div class="rb-data">${data}${external}</div>${b.showFailure ? '' : log}
+        <div class="rb-data">${data}${external}</div>${b.showFailure ? '' : log}${rollups}
         ${feedback}
         ${card.overview ? '<span class="ro-refs"></span><div class="ro-receipt"></div>' : ''}
         ${other}${fixHtml(card, { runId })}
@@ -627,6 +645,7 @@
     if (banner) {
       card.banner = bannerModel(v, ctx, card, gate, runId);
       card.banner.logs = ctx?.logs;
+      groupRollups(card.banner);
       notice.dataset.prTone = card.banner.tone;
     }
     drawMonitor(v, box, card, runId);

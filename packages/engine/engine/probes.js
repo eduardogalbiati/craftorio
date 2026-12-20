@@ -271,7 +271,7 @@ async function prSnapshot(p, t, raw, { read, cwd, signal }) {
       build = (logs) => gitlabSnapshot({ mr: raw, jobs: Array.isArray(jobs) ? jobs : [], discussions: Array.isArray(discussions) ? discussions : [], logs });
     }
     const first = build({});
-    const failed = first.jobs.filter(failedJob);
+    const failed = first.jobs.filter((j) => failedJob(j) && !j.commit_status);
     if (!failed.length || first.jobs.some((j) => j.status !== 'completed')) return first;
     const text = (cli, args, o = {}) => runText(cli, args, { cwd, signal, ...o });
     const logs = await Promise.all(failed.map((j) => cachedLog(t, first.head, j, text)));

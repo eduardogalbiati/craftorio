@@ -253,3 +253,37 @@ test('CI gate follows external retries without a new engine event or a gate deci
   timer.cb();
   assert.equal(calls, 3);
 });
+
+test('CI banner shows original failures and keeps same-run rollups in Details', async () => {
+  const job = 'unit (ubuntu-latest, 2/3)';
+  const base = 'https://github.com/acme/app/actions/runs/123/job/';
+  const unit = { name: job, bucket: 'fail', url: base + '7' };
+  const summary = { name: 'test', bucket: 'fail', url: base + '8' };
+  const status = { name: 'ci/tested', bucket: 'fail', url: '' };
+  async function draw(checks) {
+    const ci = { status: 'failed', total: 22 + checks.length, passed: 22, failed: checks.map(c => c.name) };
+    const { render, box } = load({ api: {
+      async listPullRequests() { return { projects: [{ projectId: 'p', pulls: [{ url: READY.url, draft: true, ci }] }] }; },
+      async pullRequestDetail() { return { checks: [...checks, ...Array.from({ length: 22 }, (_, i) => ({ name: "pass-" + i, bucket: "pass" }))], threads: [] }; },
+    } });
+    const view = {
+      run: { id: 'r1', projectId: 'p', status: 'running' },
+      trail: { steps: [{ step: 'ci' }] },
+      events: [{ type: 'step.probe', step_id: 'ci', probe: 'pr_checks', target: READY.url, seq: 1, ts: READY.ts, draft: true, state: 'failed', action: 'agent', wake: true }],
+    };
+    render(view);
+    await settle();
+    render(view);
+    assert.equal(ci.failed.length, checks.length);
+    return box.innerHTML.split('id="rb-details"');
+  }
+  const [banner, details] = await draw([unit, summary, status]);
+  assert.match(banner, /22 passed/);
+  assert.match(banner, /1 failed/);
+  assert.ok(banner.includes(job) && banner.includes(unit.url));
+  assert.doesNotMatch(banner, /ci\/tested|>test</);
+  assert.ok(details.includes('ci/tested') && details.includes(summary.url));
+  assert.match((await draw([unit, { ...unit, name: 'lint', url: base + '9' }, summary, status]))[0], /2 failed/);
+  assert.match((await draw([summary, status]))[0], /2 failed/);
+  assert.match((await draw([unit, { ...summary, url: summary.url.replace('123', '456') }, status]))[0], /3 failed/);
+});
