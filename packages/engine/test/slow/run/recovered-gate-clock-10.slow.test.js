@@ -62,6 +62,7 @@ async function recoverAndAnswer(t, { file, events, now, inputs = {}, answers = {
   const runsDir = fs.mkdtempSync(path.join(os.tmpdir(), 'runs-10-'));
   t.after(() => fs.rmSync(runsDir, { recursive: true, force: true, maxRetries: 5 }));
   const run = new WorkflowRun({ file, inputs, mock: true, runsDir, recover: { runId: 'r10', events, worktree } });
+  run.monoClock = () => Date.now(); // beta (sleep clock): only Date is faked here, so the machine never sleeps
   const emitted = [];
   run.on('event', (ev) => {
     emitted.push(ev);
@@ -126,6 +127,7 @@ async function releaseLogAtShip(t, repo) {
   t.after(() => fs.rmSync(runsDir, { recursive: true, force: true, maxRetries: 5 }));
   const inputs = { task: 'Release v1.5.0', repo_path: repo, project_path: repo, e2e_command: 'npm run test:e2e' };
   const run = new WorkflowRun({ file: RELEASE, inputs, mock: true, runsDir });
+  run.monoClock = () => Date.now(); // beta (sleep clock): only Date is faked here, so the machine never sleeps
   const events = [];
   let atShip = null;
   let worked = false;

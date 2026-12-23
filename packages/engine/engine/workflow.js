@@ -455,8 +455,8 @@ class WorkflowRun extends /** @type {new () => EventEmitter & RunParts} */ (/** 
   }
 
   async start() {
-    // #607: a recovered run keeps its start
-    this.startedAt = this.recovered?.startedAt || Date.now();
+    // #607: a recovered run keeps its start; beta (23/12/2026): the sleep clock starts here (engine off before a recovery: #644)
+    this.startedAt = this.recovered?.startedAt || Date.now(); this.noteSleep();
     this.status = 'running';
     this.recordStart();
     // #148: a notice's `vars` (the light path given up, restoreLightPath) go on its log event too

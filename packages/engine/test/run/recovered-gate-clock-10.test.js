@@ -64,6 +64,7 @@ function recovered(t, events, now) {
   const file = path.join(dir, 'wf.yaml');
   fs.writeFileSync(file, FIXTURE);
   const run = new WorkflowRun({ file, inputs: {}, mock: true, runsDir: path.join(dir, 'runs'), skillsDirs: [], recover: { runId: 'r10', events, worktree: null } });
+  run.monoClock = () => Date.now(); // beta (sleep clock): only Date is faked here, so the machine never sleeps
   run.orchestrator = { id: 'orchestrator' };
   // what start() does for a recovered run: the run's original start, from its workflow.started
   run.startedAt = run.recovered.startedAt;
