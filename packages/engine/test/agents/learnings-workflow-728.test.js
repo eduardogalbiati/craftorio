@@ -7,6 +7,7 @@ const path = require('node:path');
 const test = require('node:test');
 const { listLearnings } = require('../../domains/agents/learnings-inbox');
 const { WorkflowRun } = require('../../engine/workflow');
+const { RETROSPECTIVE_OUTPUT_TOKENS } = require('../../engine/capabilities');
 
 function setup(t, answers, automatic = false, retrospectiveEvidence, customization) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'learnings-workflow-'));
@@ -72,6 +73,33 @@ test('#728 an invalid simulated answer does not dispatch a second CLI turn or a 
   assert.equal(replies.reduce((total, event) => total + (event.model_calls ?? 0), 0), 0);
   assert.equal(events.find((event) => event.type === 'workflow.finished').status, 'failed');
   assert.deepEqual(listLearnings(root), []);
+});
+
+// The whole capped response is the report: with thinking on, Claude Code spent every try of the cap on
+// thinking and returned no text (four automatic retrospectives failed this way on 2026-12-14).
+test('#728 an automatic retrospective turns thinking off inside its output cap', async (t) => {
+  const envs = (automatic) => {
+    const { run } = setup(t, (answer) => [answer], automatic, '{}');
+    const seen = [];
+    const working = run.workingTurn.bind(run);
+    run.workingTurn = (call, ...rest) => {
+      seen.push(call.agentEnv);
+      return working(call, ...rest);
+    };
+    return { run, seen };
+  };
+  const auto = envs(true);
+  await auto.run.start();
+  assert.equal(auto.seen.length, 1);
+  assert.equal(auto.seen[0].CLAUDE_CODE_MAX_OUTPUT_TOKENS, String(RETROSPECTIVE_OUTPUT_TOKENS));
+  assert.equal(auto.seen[0].MAX_THINKING_TOKENS, '0');
+  const manual = envs(false);
+  await manual.run.start();
+  assert.ok(manual.seen.length >= 1);
+  for (const env of manual.seen) {
+    assert.equal(env.CLAUDE_CODE_MAX_OUTPUT_TOKENS, undefined);
+    assert.equal(env.MAX_THINKING_TOKENS, undefined);
+  }
 });
 
 test('#728 the automatic prompt includes supplied workflow excerpts as evidence', async (t) => {
