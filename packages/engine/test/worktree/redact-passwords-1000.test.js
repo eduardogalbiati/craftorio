@@ -9,6 +9,7 @@ const os = require('os');
 const path = require('path');
 const { redactBaseline } = require('../../engine/redact-baseline');
 const { Recorder } = require('../../engine/recorder');
+const { evidenceSection } = require('../../engine/run/pr-evidence');
 
 const SECRET = 'hunter2plain';
 
@@ -58,6 +59,29 @@ test('#1000 a recorded run event holds neither password', (t) => {
   assert.equal(events.includes(SECRET), false, events);
   assert.equal(events.includes('other9secret'), false, events);
   assert.ok(events.includes('git.example.com/o/r.git failed'), events);
+});
+
+// A value with an apostrophe, a quote or a backslash: [text, redacted text]
+const WHOLE_VALUES = [
+  ["password: can'tGuess42", 'password: [REDACTED]'],
+  [String.raw`{"password":"abc\\def123"}`, '{"password":"[REDACTED]"}'],
+  [String.raw`password: abc\def123 retry later`, 'password: [REDACTED] retry later'],
+  [String.raw`{"password":"abc\"def 123","port":1}`, '{"password":"[REDACTED]","port":1}'],
+];
+
+test('a password with an apostrophe, a quote or a backslash is hidden whole', () => {
+  for (const [text, hidden] of WHOLE_VALUES) assert.equal(redactBaseline(text), hidden);
+});
+
+test('the evidence of a pull request holds no part of a password with an apostrophe, a quote or a backslash', () => {
+  for (const [text, hidden] of WHOLE_VALUES) {
+    const section = evidenceSection({
+      manifest: null, images: {}, language: 'en', mode: 'text',
+      evidence: [{ issue: 1, kind: 'log', title: 'Sign in', command: 'node login.js', original: '', modified: text }],
+    });
+    assert.ok(section.includes(`\n${hidden}\n`), section);
+    assert.equal(section.includes(text), false, section);
+  }
 });
 
 // Guards: already true before the change, and the new patterns must keep them true

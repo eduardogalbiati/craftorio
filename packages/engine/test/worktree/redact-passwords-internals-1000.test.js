@@ -112,3 +112,113 @@ test('#1000 the check of published documents does not block on an example link o
   fs.writeFileSync(path.join(dir, 'setup.md'), 'Use postgres://user:password@localhost/app\npassword: <yours>\n');
   assert.deepEqual(safeContentFindings(dir, ['setup.md']), []);
 });
+
+/** Each [text, redacted text]. */
+const assertRedacted = (cases) => {
+  for (const [text, hidden] of cases) assert.equal(redactBaseline(text), hidden, text);
+};
+
+test('a value in escaped quotes is hidden up to the quote of its own level', () => {
+  assertRedacted([
+    [String.raw`{"log":"{\"password\":\"abc\\\\def\",\"port\":1}"}`, String.raw`{"log":"{\"password\":\"[REDACTED]\",\"port\":1}"}`],
+    [String.raw`{"log":"{\"password\":\"abc\\\"def\",\"port\":1}"}`, String.raw`{"log":"{\"password\":\"[REDACTED]\",\"port\":1}"}`],
+    // the password ends in a backslash
+    [String.raw`{"password":"abc\\","port":1}`, '{"password":"[REDACTED]","port":1}'],
+    [String.raw`{"log":"{\"password\":\"abc\\\\\",\"port\":1}"}`, String.raw`{"log":"{\"password\":\"[REDACTED]\",\"port\":1}"}`],
+  ]);
+  // the same password through one to four levels of JSON
+  let text = JSON.stringify({ password: 'a"b\\c\'d\\', port: 1 });
+  let hidden = JSON.stringify({ password: '[REDACTED]', port: 1 });
+  for (let level = 1; level <= 4; level++) {
+    assert.equal(redactBaseline(text), hidden);
+    text = JSON.stringify({ log: text });
+    hidden = JSON.stringify({ log: hidden });
+  }
+});
+
+test('a value cut before its closing quote is hidden, and the string around it stays closed', () => {
+  assertRedacted([
+    [String.raw`{"password":"abc\"def`, '{"password":"[REDACTED]'],
+    ['{"password":"abc\\\nnext line', '{"password":"[REDACTED]\nnext line'],
+    [String.raw`{"log":"{\"password\":\"abc\\","port":1}`, String.raw`{"log":"{\"password\":\"[REDACTED]","port":1}`],
+    [`{"log":"password: 'abc","port":1}`, `{"log":"password: '[REDACTED]","port":1}`],
+    [`'{"password":"it's'`, `'{"password":"[REDACTED]'`],
+  ]);
+});
+
+test('a value cut before its quote does not leave the next password readable', () => {
+  const out = redactBaseline('password: "abc, "password": "two words"');
+  assert.equal(/abc|two|words/.test(out), false, out);
+});
+
+test('a value in other quotes after a quoted "password:" is hidden', () => {
+  const out = redactBaseline(`print('password:',"hunter2")`);
+  assert.equal(out.includes('hunter2'), false, out);
+});
+
+test('a value without quotes ends at the quote that closes the string around it', () => {
+  assertRedacted([
+    ['{"log":"password: hunter2"}', '{"log":"password: [REDACTED]"}'],
+    [`{"log":"password: can'tGuess42","port":1}`, '{"log":"password: [REDACTED]","port":1}'],
+    [String.raw`{"log":"password: ab\"c\\d","port":1}`, '{"log":"password: [REDACTED]","port":1}'],
+    ["'password: hunter2'", "'password: [REDACTED]'"],
+    ["'password: can'tGuess42'", "'password: [REDACTED]'"],
+    ["{'log':'password: hunter2','port':1}", "{'log':'password: [REDACTED]','port':1}"],
+    ["b'password: hunter2'", "b'password: [REDACTED]'"],
+  ]);
+});
+
+test('a quote with no string around the value is part of it', () => {
+  assertRedacted([
+    ["password: ab',cd next", 'password: [REDACTED] next'],
+    ['say "hi" password: ab"}cd next', 'say "hi" password: [REDACTED] next'],
+    ["don't share password: ab',cd next", "don't share password: [REDACTED] next"],
+  ]);
+});
+
+test('an apostrophe inside single quotes does not end the value', () => {
+  assertRedacted([
+    ["password: 'can't say' # local", "password: '[REDACTED]' # local"],
+    ["password: 'can''t say' # local", "password: '[REDACTED]' # local"],
+    [String.raw`password: 'can\'t say' # local`, "password: '[REDACTED]' # local"],
+  ]);
+});
+
+test('an escaped line break after a value is hidden with it, and the next password too', () => {
+  assertRedacted([
+    [String.raw`{"log":"password: abc\nretry later"}`, '{"log":"password: [REDACTED] later"}'],
+    [String.raw`{"log":"password: abc\npassword: def"}`, '{"log":"password: [REDACTED]password: [REDACTED]"}'],
+  ]);
+});
+
+test('an unbalanced quote earlier in the line does not leave a quoted value readable', () => {
+  assertRedacted([['5" disk, "password": "$two words"', '5" disk, "password": "[REDACTED]"']]);
+});
+
+test('a name with no value at the end of a string, and a JSON value without quotes, leave what follows', () => {
+  assertRedacted([
+    ['{"log":"password: ","port":1}', '{"log":"password: ","port":1}'],
+    ['{"log":"password:"}', '{"log":"password:"}'],
+    ['{"password":null,"port":1}', '{"password":[REDACTED],"port":1}'],
+  ]);
+});
+
+test('200,000 characters made to be slow take no more than a moment', () => {
+  const fill = (part) => part.repeat(Math.ceil(200000 / part.length));
+  for (const text of [
+    'password: ' + fill("'"),
+    'password: "' + fill('\\'),
+    'password: "' + fill('\\"'),
+    'password: "' + fill('a"'),
+    fill('\\'),
+    fill('password:'),
+    fill('password: "x\' '),
+    fill('\\"password\\":\\"x'),
+    fill('"a\'b ') + 'password: x',
+  ]) {
+    const start = performance.now();
+    redactBaseline(text);
+    const ms = performance.now() - start;
+    assert.ok(ms < 2000, `${Math.round(ms)} ms: ${text.slice(0, 40)}`); // a quadratic scan takes far longer
+  }
+});
