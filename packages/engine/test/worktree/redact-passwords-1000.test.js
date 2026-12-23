@@ -61,12 +61,17 @@ test('#1000 a recorded run event holds neither password', (t) => {
   assert.ok(events.includes('git.example.com/o/r.git failed'), events);
 });
 
-// A value with an apostrophe, a quote or a backslash: [text, redacted text]
+// A value in quotes, or with an apostrophe, a quote or a backslash: [text, redacted text]
 const WHOLE_VALUES = [
   ["password: can'tGuess42", 'password: [REDACTED]'],
   [String.raw`{"password":"abc\\def123"}`, '{"password":"[REDACTED]"}'],
   [String.raw`password: abc\def123 retry later`, 'password: [REDACTED] retry later'],
   [String.raw`{"password":"abc\"def 123","port":1}`, '{"password":"[REDACTED]","port":1}'],
+  ['DB_PASSWORD="simples42"', 'DB_PASSWORD="[REDACTED]"'],
+  ['DB_PASSWORD="two words"', 'DB_PASSWORD="[REDACTED]"'],
+  ["DB_PASSWORD=can'tGuess42", 'DB_PASSWORD=[REDACTED]'],
+  ["Bearer abcdefgh'ijk42", 'Bearer [REDACTED]'],
+  [String.raw`https://ana:abc\def123@git.example.com/o`, 'https://ana:[REDACTED]@git.example.com/o'],
 ];
 
 test('a password with an apostrophe, a quote or a backslash is hidden whole', () => {

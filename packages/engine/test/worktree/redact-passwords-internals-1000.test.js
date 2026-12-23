@@ -203,6 +203,82 @@ test('a name with no value at the end of a string, and a JSON value without quot
   ]);
 });
 
+/** Each [text, redacted text], as it is and inside one to three levels of JSON. */
+const assertRedactedInJson = (cases) => {
+  for (let [text, hidden] of cases) {
+    for (let level = 0; level <= 3; level++) {
+      assert.equal(redactBaseline(text), hidden, text);
+      text = JSON.stringify({ log: text, port: 1 });
+      hidden = JSON.stringify({ log: hidden, port: 1 });
+    }
+  }
+};
+
+test('the value of a variable is hidden whole, and its name, its quotes and what follows stay', () => {
+  assertRedactedInJson([
+    ["export A_TOKEN='x y' && ls", "export A_TOKEN='[REDACTED]' && ls"],
+    ['env KEY="a" OTHER=b', 'env KEY="[REDACTED]" OTHER=b'],
+    ['docker run -e "DB_PASSWORD=ab c" image', 'docker run -e "DB_PASSWORD=[REDACTED]" image'],
+    ['cmd "NPM_TOKEN=abc" next', 'cmd "NPM_TOKEN=[REDACTED]" next'],
+    ['["NPM_TOKEN=abc","x"]', '["NPM_TOKEN=[REDACTED]","x"]'],
+    [String.raw`env A_TOKEN="a\"b c\\d e" next`, 'env A_TOKEN="[REDACTED]" next'],
+    [String.raw`env A_TOKEN=ab"c\d'e next`, 'env A_TOKEN=[REDACTED] next'],
+    [String.raw`env A_TOKEN=two\ words next`, 'env A_TOKEN=[REDACTED] next'],
+    [String.raw`env A_TOKEN='can'\''t say'\''!x' next`, "env A_TOKEN='[REDACTED]' next"],
+    ['env A_KEY=ab/xKEY== next', 'env A_KEY=[REDACTED] next'], // no name inside a base64 value
+  ]);
+  assertRedacted([['A_TOKEN="x y"\nHOST=h\nB_KEY=\'z\'\n', 'A_TOKEN="[REDACTED]"\nHOST=h\nB_KEY=\'[REDACTED]\'\n']]);
+});
+
+test('a variable with no value stays as it is', () => {
+  const same = ['env A_TOKEN="" next', "env A_TOKEN='' B=c", 'the "NPM_TOKEN=" variable', '["A_TOKEN=","x"]', '["A_TOKEN=", "x"]', 'env A_TOKEN= next'];
+  assertRedactedInJson(same.map((s) => [s, s]));
+});
+
+test('a value next to another name to hide leaves neither value readable', () => {
+  assertRedacted([
+    [String.raw`{"log":"set A_KEY=ab\nB_TOKEN=\"x y\"\nC=1"}`, String.raw`{"log":"set A_KEY=[REDACTED]\nB_TOKEN=\"[REDACTED]\"\nC=1"}`],
+    [String.raw`{"log":"set A_KEY=ab\npassword: two"}`, '{"log":"set A_KEY=[REDACTED]password: [REDACTED]"}'],
+    ['A_KEY=ab","password":"x y"}', 'A_KEY=[REDACTED]password":"[REDACTED]"}'],
+    ['A_KEY="password":abc', 'A_KEY="password":[REDACTED]'],
+    [String.raw`Bearer abcdefgh\npassword: two`, String.raw`Bearer [REDACTED]\npassword: [REDACTED]`],
+    [String.raw`Bearer abcdefgh\nA_KEY="x y"`, String.raw`Bearer [REDACTED]\nA_KEY="[REDACTED]"`],
+    ["Bearer abc'Bearer abcdefgh12", "Bearer abc'Bearer [REDACTED]"],
+  ]);
+});
+
+test('hiding wins when a text can be read two ways', () => {
+  assertRedacted([
+    // the rest of a command, or a value with spaces
+    ['{"cmd":"NPM_TOKEN=abc npm publish","port":1}', '{"cmd":"NPM_TOKEN=[REDACTED]","port":1}'],
+    // a line break, or a backslash in the value
+    [String.raw`{"log":"set A_KEY=ab\nHOST=h\nPORT=1 end"}`, '{"log":"set A_KEY=[REDACTED] end"}'],
+    [String.raw`{"log":"Bearer abcdefgh12\nHost: x"}`, '{"log":"Bearer [REDACTED] x"}'],
+    [String.raw`{"log":"http://localhost:3000\nana@example.com"}`, '{"log":"http://localhost:[REDACTED]@example.com"}'],
+  ]);
+});
+
+test('a bearer token is hidden whole, and the closing quote and what follows stay', () => {
+  assertRedactedInJson([
+    ["curl -H 'Authorization: Bearer abcdefgh12' https://x", "curl -H 'Authorization: Bearer [REDACTED]' https://x"],
+    ['curl -H "Authorization: Bearer abcdefgh12" https://x', 'curl -H "Authorization: Bearer [REDACTED]" https://x'],
+    [String.raw`curl -H 'Authorization: Bearer ab\cdefgh12' https://x`, "curl -H 'Authorization: Bearer [REDACTED]' https://x"],
+    ["['Bearer abcdefgh12','x']", "['Bearer [REDACTED]','x']"],
+    ["Bearer ab'cdefgh12 next", 'Bearer [REDACTED] next'],
+    ["the Bearer client's name, 'Bearer tokens', next", "the Bearer client's name, 'Bearer tokens', next"],
+  ]);
+});
+
+test('a link password with a backslash or a quote is hidden whole; the user, the host and the path stay', () => {
+  assertRedactedInJson([
+    [String.raw`https://a:b\c@one.example.com/x https://d:e"'f@two.example.com/y`, 'https://a:[REDACTED]@one.example.com/x https://d:[REDACTED]@two.example.com/y'],
+    ['["https://ana:ab"cd@git.example.com","a@b.c"]', '["https://ana:[REDACTED]@git.example.com","a@b.c"]'],
+    ['["http://localhost:3000","a@b.c"]', '["http://localhost:3000","a@b.c"]'],
+    ['<a href="http://host:port">a@b.c</a>', '<a href="http://host:port">a@b.c</a>'],
+    ['http://localhost:3000?mail=a@b.c', 'http://localhost:3000?mail=a@b.c'],
+  ]);
+});
+
 test('200,000 characters made to be slow take no more than a moment', () => {
   const fill = (part) => part.repeat(Math.ceil(200000 / part.length));
   for (const text of [
@@ -215,6 +291,20 @@ test('200,000 characters made to be slow take no more than a moment', () => {
     fill('password: "x\' '),
     fill('\\"password\\":\\"x'),
     fill('"a\'b ') + 'password: x',
+    fill('KEY'),
+    fill('A_KEY="x\' '),
+    fill('A_KEY=\\'),
+    'A_KEY="' + fill('a"'),
+    "A_KEY='" + fill("'\\''a"),
+    'A_KEY=' + fill('\\') + '"',
+    fill('Bearer a\\'),
+    "Bearer abcdefgh'" + fill('KEY'),
+    'Bearer abcdefgh' + fill("'a"),
+    'Bearer abcdefgh' + fill('\\') + '"',
+    fill('://a:"'),
+    '://a:' + fill("'b"),
+    '://a:' + fill('"'),
+    '://a:' + fill('\\') + '"',
   ]) {
     const start = performance.now();
     redactBaseline(text);
