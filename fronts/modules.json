@@ -226,6 +226,7 @@
         "packages/ui-kit/release-banner.js",
         "packages/ui-kit/release-name.js",
         "packages/ui-kit/style.css",
+        "packages/ui-kit/tailwind/**",
         "packages/ui-kit/view-registry.js",
         "packages/ui-kit/voice.*"
       ],

@@ -10,6 +10,10 @@
 // element that truncates with text-overflow: ellipsis on one nowrap line is the intended cut, not an
 // overflow. truncates / canShrink answer "does this element end in … inside its parent". An element
 // with position: absolute or fixed is out of the flow: it takes no room in its parent (#518).
+// #872: it cascades the generated Tailwind stylesheet too ('tailwind/tailwind.css'): escaped class names
+// (`.md\:grid`), the range media syntax (`(width >= 1100px)`) and cascade layers, where an unlayered
+// rule of the app's stylesheets beats any utility and a later layer (theme, components, utilities) an
+// earlier one. Variants Tailwind writes as nested rules (`first:`, `space-x-*`, `[&>li]:`) are not seen.
 const fs = require('fs');
 const path = require('path');
 const { pageDirs, pageFile, pageFiles } = require('../../../scripts/source-tree');
@@ -54,7 +58,8 @@ const isEl = (n) => !!n.tag && n.tag !== '#root';
 const describe = (el) => `<${el.tag}${el.classes.size ? `.${[...el.classes].join('.')}` : ''}${el.attrs['data-testid'] ? ` data-testid=${el.attrs['data-testid']}` : ''}> "${textOf(el).replace(/\s+/g, ' ').trim().slice(0, 50)}"`;
 
 // ---- selectors ------------------------------------------------------------------------------------
-const COMPOUND = /^(\*|[a-zA-Z][\w-]*)|#([\w-]+)|\.([\w-]+)|\[([^\]]+)\]|(::?)([\w-]+)(\((?:[^()]|\([^()]*\))*\))?/g;
+// a class may hold escaped characters, as Tailwind's utilities do (#872: `.md\:grid`, `.w-1\/2`)
+const COMPOUND = /^(\*|[a-zA-Z][\w-]*)|#([\w-]+)|\.((?:[\w-]|\\.)+)|\[([^\]]+)\]|(::?)([\w-]+)(\((?:[^()]|\([^()]*\))*\))?/g;
 
 function parseCompound(src) {
   const parts = [];
@@ -66,7 +71,7 @@ function parseCompound(src) {
     used = re.lastIndex;
     if (m[1]) parts.push({ tag: m[1].toLowerCase() });
     else if (m[2]) parts.push({ id: m[2] });
-    else if (m[3]) parts.push({ cls: m[3] });
+    else if (m[3]) parts.push({ cls: m[3].replace(/\\(.)/g, '$1') });
     else if (m[4]) {
       const a = /^\s*([\w-]+)\s*(?:([~^$*|]?=)\s*(?:"([^"]*)"|'([^']*)'|([^\s\]]+))\s*(?:i)?)?\s*$/.exec(m[4]);
       if (!a) return null;
@@ -195,9 +200,54 @@ function parseDecls(text) {
 
 // #512: with a window width, an @media block whose min-width / max-width conditions that width fails
 // is dropped (other features count as on); without one, every @media rule counts as always on
+// (#872: also the range syntax Tailwind writes, `(width >= 1100px)`, `(width < 1366px)`)
 function mediaMatches(cond, viewport) {
-  return cond.split(',').some((q) => [...q.matchAll(/\(\s*(min|max)-width\s*:\s*([\d.]+)px\s*\)/g)]
-    .every(([, side, v]) => (side === 'min' ? viewport >= Number(v) : viewport <= Number(v))));
+  const range = { '>=': (v) => viewport >= v, '>': (v) => viewport > v, '<=': (v) => viewport <= v, '<': (v) => viewport < v };
+  return cond.split(',').some((q) => [
+    ...[...q.matchAll(/\(\s*(min|max)-width\s*:\s*([\d.]+)px\s*\)/g)].map(([, side, v]) => (side === 'min' ? viewport >= Number(v) : viewport <= Number(v))),
+    ...[...q.matchAll(/\(\s*width\s*(>=|<=|>|<)\s*([\d.]+)px\s*\)/g)].map(([, op, v]) => range[op](Number(v))),
+  ].every(Boolean));
+}
+
+// #872: the stylesheet's cascade layers. Every `@layer <name> { … }` block comes out as its own chunk
+// (layer: its name), the rest as unlayered chunks (layer: null), in order. `layers` collects the layer
+// names in the order they first appear, the `@layer a, b, c;` statement included: the cascade's layer
+// order. Inside a layer the @media / @container blocks left (they matched, or count as on) are
+// unwrapped, nested in a rule too (`.container { @media (…) { max-width: … } }`), so their declarations
+// apply. Other nested rules (`.first\:mt-0 { &:first-child { … } }`, `space-x-2`'s `:where(& > …)`) are
+// not resolved: their `&` selector never matches, so those variants are invisible to the layout tests.
+function layerChunks(css, layers = []) {
+  const out = [];
+  let i = 0;
+  const re = /@layer\b([^;{]*)([;{])/g;
+  const known = (name) => { if (!layers.includes(name)) layers.push(name); return name; };
+  for (let m; (m = re.exec(css));) {
+    let depth = 0;
+    for (let k = i; k < m.index; k++) depth += css[k] === '{' ? 1 : css[k] === '}' ? -1 : 0;
+    if (depth !== 0) continue; // a nested @layer: part of the enclosing block
+    out.push({ text: css.slice(i, m.index), layer: null });
+    if (m[2] === ';') {
+      for (const name of m[1].split(',')) if (name.trim()) known(name.trim());
+      i = re.lastIndex;
+      continue;
+    }
+    let end = re.lastIndex;
+    for (let d = 1; end < css.length && d > 0; end++) d += css[end] === '{' ? 1 : css[end] === '}' ? -1 : 0;
+    const name = known(m[1].trim() || `#anonymous-${layers.length}`);
+    out.push({ text: unwrapAtRules(css.slice(re.lastIndex, end - 1)), layer: name });
+    i = end;
+    re.lastIndex = end;
+  }
+  out.push({ text: css.slice(i), layer: null });
+  return out.filter((c) => c.text.trim());
+}
+function unwrapAtRules(css) {
+  let text = css;
+  for (let prev = null; prev !== text;) {
+    prev = text;
+    text = text.replace(/@(?:media|container|supports)[^{]*\{([^{}]*(?:\{[^{}]*\}[^{}]*)*)\}/g, '$1').replace(/@layer\b[^{;]*\{([^{}]*(?:\{[^{}]*\}[^{}]*)*)\}/g, '$1');
+  }
+  return text;
 }
 // #591: the same for @container blocks (`@container <name>? (min|max-width: Npx)`), against the width of
 // the box being measured (opts.container); without it every @container rule counts as always on
@@ -218,28 +268,36 @@ function dropUnmatchedMedia(css, viewport, atRule = 'media') {
   return out + css.slice(i);
 }
 
-// files: page-relative names ('style.css', 'views/run/run.css'), in the page's order, whichever layer holds them;
+// files: page-relative names ('style.css', 'views/run/run.css'), in the page's order, whichever layer holds them
+// (an absolute path is read as is: a stylesheet a test compiled, #872);
 // opts.viewport: the window's width in px, for the @media rules (#512); opts.container: the measured
 // box's width in px, for the @container rules (#591); opts.has: `:has()` matches (#929), never otherwise
 function styleSheet(files, opts = {}) {
   const rules = [];
+  const layers = [];
   let order = 0;
   parseHas = !!opts.has;
   try { parseFiles(); } finally { parseHas = false; }
   function parseFiles() { for (const f of files) {
-    let css = fs.readFileSync(page(f), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+    let css = fs.readFileSync(path.isAbsolute(f) ? f : page(f), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
     if (opts.viewport) css = dropUnmatchedMedia(css, opts.viewport);
     if (opts.container) css = dropUnmatchedMedia(css, opts.container, 'container');
-    for (const m of css.matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
-      const decls = parseDecls(m[2]);
-      for (const sel of m[1].split(/,(?![^(]*\))/)) {
-        const s = sel.trim();
-        if (!s || s.startsWith('@')) continue;
-        const parts = parseSelector(s);
-        if (parts) rules.push({ selector: s, parts, spec: specificity(parts), order: order++, decls, file: f });
+    for (const chunk of layerChunks(css, layers)) {
+      for (const m of chunk.text.matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
+        const decls = parseDecls(m[2]);
+        for (const sel of m[1].split(/,(?![^(]*\))/)) {
+          const s = sel.trim();
+          if (!s || s.startsWith('@')) continue;
+          const parts = parseSelector(s);
+          if (parts) rules.push({ selector: s, parts, spec: specificity(parts), order: order++, decls, file: f, layer: chunk.layer });
+        }
       }
     }
   } }
+  // #872: an unlayered rule beats a layered one, and a later layer (in the declared order) an earlier one,
+  // whatever their specificity or source order; the reverse for !important
+  for (const r of rules) r.layerRank = r.layer === null ? layers.length : layers.indexOf(r.layer);
+  const before = (a, b) => (a.important - b.important) || (a.important ? b.layerRank - a.layerRank : a.layerRank - b.layerRank) || cmp(a.spec, b.spec) || a.order - b.order;
   const cache = new WeakMap();
 
   function apply(st, { prop, value }) {
@@ -295,9 +353,9 @@ function styleSheet(files, opts = {}) {
     if (el.tag === 'button') st.padL = st.padR = '6px';
     if (el.tag === 'ul' || el.tag === 'ol') st.padL = '40px';
     const found = [];
-    for (const r of rules) if (matches(el, r.parts)) for (const d of r.decls) found.push({ ...d, spec: r.spec, order: r.order });
-    if (el.attrs.style) for (const d of parseDecls(el.attrs.style)) found.push({ ...d, spec: [1000, 0, 0], order: Infinity });
-    found.sort((a, b) => (a.important - b.important) || cmp(a.spec, b.spec) || a.order - b.order);
+    for (const r of rules) if (matches(el, r.parts)) for (const d of r.decls) found.push({ ...d, spec: r.spec, order: r.order, layerRank: r.layerRank });
+    if (el.attrs.style) for (const d of parseDecls(el.attrs.style)) found.push({ ...d, spec: [1000, 0, 0], order: Infinity, layerRank: layers.length });
+    found.sort(before);
     for (const d of found) apply(st, d);
     if ('hidden' in el.attrs) st.display = 'none';
     cache.set(el, st);
@@ -312,8 +370,8 @@ function styleSheet(files, opts = {}) {
         if (!matches(p, r.parts)) continue;
         for (const d of r.decls) {
           if (d.prop !== prop) continue;
-          const k = { value: d.value, important: d.important, spec: r.spec, order: r.order };
-          if (!best || (k.important - best.important || cmp(k.spec, best.spec) || k.order - best.order) > 0) best = k;
+          const k = { value: d.value, important: d.important, spec: r.spec, order: r.order, layerRank: r.layerRank };
+          if (!best || before(k, best) > 0) best = k;
         }
       }
       if (best) return best.value;

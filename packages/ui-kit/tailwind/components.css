@@ -1,0 +1,6 @@
+/* #872 The shared patterns written with @apply, imported by tailwind.src.css into the `components` layer
+   (scripts/build-tailwind.js compiles both into tailwind.css). Only the patterns many screens repeat
+   live here (.btn, .card, .badge, .pill, .empty-state, .nav-item, fields, tables); everything else is
+   utilities in the screens' HTML, and no screen gets a .css file of its own any more.
+   Empty in phase 0: each pattern moves here when phase 1 migrates it out of ../style.css (a class the
+   app's stylesheets still define stays there until then). */

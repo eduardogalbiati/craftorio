@@ -12,3 +12,6 @@ Screenshots with `npm run screenshot` and their seed modules, `scripts/smoke.js`
   `scripts/screenshot/helpers.js`. `scripts/smoke.js`
   runs a whole mock run from the Start panel. Never open real CLI terminals or start real runs in
   those checks.
+- A styling change (the Tailwind migration, #872) proves its look with `npm run screenshot:diff --
+  --out <dir> [--ref main] [--views <a,b>]`: every view at 1100×700, 1366×700 and 1920×1080, before
+  and after, with the share of pixels that differ ([tailwind.md](tailwind.md)).
