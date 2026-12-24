@@ -48,6 +48,7 @@ async function runAnsweredNextMorning(t, { resume = null, onGate = () => {} } = 
   const runsDir = fs.mkdtempSync(path.join(os.tmpdir(), 'runs-416-'));
   t.after(() => fs.rmSync(runsDir, { recursive: true, force: true }));
   const run = new WorkflowRun({ file, inputs: {}, mock: true, runsDir, ...(resume ? { resume } : {}) });
+  run.monoClock = () => Date.now(); // beta (sleep clock): only Date is faked here, so the machine never sleeps
   const events = [];
   run.on('event', (ev) => {
     events.push(ev);

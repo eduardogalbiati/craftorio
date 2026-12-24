@@ -52,6 +52,7 @@ function build(t, options = {}, now = T0, apis = ['Date']) {
   const file = path.join(dir, 'wf.yaml');
   fs.writeFileSync(file, FIXTURE);
   const run = new WorkflowRun({ file, inputs: {}, mock: true, runsDir: path.join(dir, 'runs'), skillsDirs: [], ...options });
+  run.monoClock = () => Date.now(); // beta (sleep clock): only Date is faked here, so the machine never sleeps
   run.orchestrator = { id: 'orchestrator' };
   const events = [];
   run.on('event', (ev) => events.push(ev));

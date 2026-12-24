@@ -40,6 +40,13 @@ const sessionCache = require('../../domains/session/session-cache');
 const { render } = require('./templates');
 const { parseDuration } = require('./load');
 
+// Beta (23/12/2026): a gap between the wall clock and the monotonic clock under this is drift or an NTP slew, not sleep
+const SLEEP_MIN_MS = 5000;
+// The monotonic clock in ms: Linux's CLOCK_MONOTONIC (process.hrtime) stops while the system is suspended, the wall
+// clock does not, so their gap is the time the machine slept (on a system whose monotonic clock counts sleep, the gap
+// is 0 and the limit counts as before)
+const monoNow = () => Number(process.hrtime.bigint()) / 1e6;
+
 const kTokens = (n) => (n == null ? '?' : n >= 1000 ? `${Math.round(n / 1000)}k` : String(n));
 
 // What a child run cost from its summary (#175): its own sessions and its own child runs.
@@ -57,14 +64,17 @@ const methods = {
     // run's gate clock comes back from its log in seedRecovery, before its first check); #644: nor the time
     // waiting for its pull request or its checks, nor the engine being off (waitClockMs)
     const gateWaitMs = this.gateClockMs();
+    // Beta (23/12/2026): nor the time the machine slept (a laptop closed for the night) outside those waits
+    const sleptMs = this.sleepClockMs();
     const waitMs = this.waitClockMs();
-    const worked = Date.now() - this.startedAt - waitMs;
+    const worked = Date.now() - this.startedAt - waitMs - sleptMs;
     if (maxDur && worked > maxDur) {
       const hours = (ms) => `${+(ms / 3600e3).toFixed(1)}h`;
       const value = maxDur === day.duration ? lim.max_total_duration : hours(maxDur);
-      this.emitEvent('limit.exceeded', { limit: 'max_total_duration', value, worked_ms: worked, gate_wait_ms: gateWaitMs, wait_ms: waitMs });
+      this.emitEvent('limit.exceeded', { limit: 'max_total_duration', value, worked_ms: worked, gate_wait_ms: gateWaitMs, wait_ms: waitMs, slept_ms: sleptMs });
       const waited = waitMs >= 0.05 * 3600e3 ? ` It also waited ${hours(waitMs)} (gates, pull requests, checks, the engine off), not counted.` : '';
-      throw new Error(`Maximum duration exceeded (worked ${hours(worked)} of ${value}).${waited}`);
+      const slept = sleptMs >= 0.05 * 3600e3 ? ` The machine also slept ${hours(sleptMs)}, not counted.` : '';
+      throw new Error(`Maximum duration exceeded (worked ${hours(worked)} of ${value}).${waited}${slept}`);
     }
     const children = this.childrenCostUsd();
     const cost = this.runCostUsd();
@@ -382,8 +392,33 @@ const methods = {
     this.syncWaitClock();
   },
 
+  // Beta (23/12/2026): the time the machine slept while the wait clock was stopped (asleep during a wait, the wait
+  // clock counts it already): what max_total_duration does not count
+  sleepClockMs() {
+    this.noteSleep();
+    return this.sleepClock.total;
+  },
+
+  // Beta (23/12/2026): reads how far the wall clock ran ahead of the monotonic one since the last reading and counts it
+  // as sleep unless the wait clock was running. Read before every change of the wait clock (syncWaitClock) and by
+  // checkLimits, so each gap goes to the state the run was in. The first reading only sets the start.
+  noteSleep() {
+    const wall = Date.now();
+    const mono = (this.monoClock || monoNow)();
+    const c = this.sleepClock;
+    if (!c) {
+      this.sleepClock = { total: 0, wall, mono };
+      return;
+    }
+    const slept = wall - c.wall - (mono - c.mono);
+    if (slept >= SLEEP_MIN_MS && this.waitClock?.since == null) c.total += slept;
+    c.wall = wall;
+    c.mono = mono;
+  },
+
   // #644: starts or stops the wait clock: it runs while a gate is open, or a wait is open with no agent turn running
   syncWaitClock() {
+    this.noteSleep();
     const c = (this.waitClock ??= { total: 0, since: null });
     const idle = this.approvals?.size > 0 || (this.waitsOpen?.size > 0 && !this.turnsRunning);
     if (idle && c.since == null) c.since = Date.now();
