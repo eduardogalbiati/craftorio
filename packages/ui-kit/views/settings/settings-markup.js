@@ -448,6 +448,10 @@
                     <span class="keep-awake-line hidden" id="set-control-ctl"><span class="muted small">${t('settings.execution.control_client')}</span><code class="small" data-testid="control-ctl-path" id="set-control-ctl-path"></code><button type="button" class="btn sm ghost" data-testid="control-ctl-copy" id="btn-control-ctl-copy" aria-label="${t('settings.execution.copy_label')}">${t('settings.execution.copy')}</button></span></div>
                   <label class="switch"><input type="checkbox" data-setting="controlChannel" data-testid="setting-control-channel" aria-label="${t('settings.execution.control')}" /><span></span></label>
                 </div>
+                <div class="s-row">
+                  <div class="s-label"><b>${t('settings.execution.control_gates')}</b><span>${t('settings.execution.control_gates_help')}</span></div>
+                  <label class="switch"><input type="checkbox" data-setting="controlGates" data-testid="setting-control-gates" aria-label="${t('settings.execution.control_gates')}" /><span></span></label>
+                </div>
               </div>
               <h3 class="s-subtitle">${t('settings.findings.title')}</h3>
               <div class="s-group">
