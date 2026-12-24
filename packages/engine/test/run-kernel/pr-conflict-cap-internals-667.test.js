@@ -62,3 +62,22 @@ test('#667 the developer\'s turns are read back after a restart', () => {
   const seed = prMonitorSeed(events, 'pr_monitor');
   assert.deepEqual([seed.prConflictTurns, seed.prConflict.phase], [2, 'asked']);
 });
+
+// beta (Mirante #74, 15/12): a run resumed at pr_monitor carries its PR steps, so ensureRunBranch never ran
+// (ctx.run_branch '') and the recreated worktree names its branch in `ref`, not `branch`: the conflict was never tried
+test('#667 a run resumed at pr_monitor brings its base in on the developer\'s branch', async () => {
+  const url = 'https://gitlab.example/group/repo/-/merge_requests/186';
+  const seen = {};
+  const run = {
+    ...prConflictMethods,
+    ctx: { run_branch: '', inputs: { mode: 'remote' }, steps: { develop: { output: { branch: 'feat/x' } }, ci: { output: { pr_url: url } } } },
+    machine: { simulated: false },
+    worktree: { dir: '/wt', ref: 'feat/x', base: 'develop', remote: true },
+    stackedRun: () => false,
+    emitEvent: () => {},
+    resolveConflict: async (_step, a) => { Object.assign(seen, a); return true; },
+  };
+  const read = { state: 'conflict', head: 'h9', ci: { status: 'passed', failed: [] }, conflicts: { status: 'base' } };
+  assert.equal(await run.conflictStep(step, read, url), true);
+  assert.deepEqual([seen.branch, seen.base, seen.key], ['feat/x', 'develop', 'h9']);
+});
